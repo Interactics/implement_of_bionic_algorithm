@@ -3,9 +3,16 @@
 Newest first. Details in `docs/devlog/`, design decisions in `docs/adr/`.
 
 ## 2026-12-09
+- **S2: PPO tracking on G1** (rsl_rl 6.1.0, MuJoCo, ADR 0007 accepted + amended): Tab. 1 reward (`Reactor/core/reward.py`), tracking env (`Reactor/sim/mujoco/tracking_env.py`), `Reactor/train.py`, `eval_tracking.py`. Run 1 learned to fall (negative step reward); run 2 clips reward at 0, std 0.2 → 07_01 finished from frame 0, 9.0 cm error, 9.2 % root force, 0 self-collision, 0.2 cm floating. → [devlog](docs/devlog/2026-12-09-s2-ppo-tracking.md)
+- **Reactor outputs reorganized** into one folder per step and clip (`s0_spawn/`, `s1a_reference/<clip>/`, `s1b_ik/<clip>/{ik.npz, overlay.gif, robot.gif}`); S1b also writes a robot-only GIF.
+- **S1b: kinematic baseline on G1**: IK of $g_t$ (`Reactor/sim/mujoco/ik.py`, restart on stuck frames) + Tab. 3 metrics (`Reactor/core/metrics.py`) for all 5 clips. Pos. error ≈ 4.5 cm (arms 6–8 cm), walks self-collide (02_01: 40 %), feet float 1.3–3.4 cm, 05_06 hits G1's 30° waist-pitch limit. → [devlog](docs/devlog/2026-12-09-s1b-kinematic-baseline.md)
+- **Decision: PPO via `rsl_rl`** for the mini ReActor (Isaac Lab default, torch only). → [ADR 0006](docs/adr/0006-mini-reactor-layout.md)
+- **S1a: Sec. 5 parameterization on G1**: `Reactor/core/motion.py` (SMPL frames + velocities), `Reactor/core/reference.py` (eqs. 8–14, self-checked), 14 body pairs + T-pose in `robots/g1/config.py`. 07_01 walk: $s$ = 0.853, $z_\text{nom}$ = +5.8 cm; nominal pose maps exactly onto G1. → [devlog](docs/devlog/2026-12-09-s1a-reference.md)
+- **S0: Unitree G1 spawned** (Menagerie `526cc49`, 29 DoF, 33.3 kg) in `Reactor/robots/g1/`; `Reactor/sim/mujoco/spawn_g1.py` holds the stand keyframe 3 s (pelvis 0.79 m, tilt 0.1°). → [devlog](docs/devlog/2026-12-09-g1-spawn.md)
+- **`Reactor/` created**: phase-2 folder for the mini ReActor on G1, with a README (layout, sim-agnostic `core/` rule, steps S0–S4). → [Reactor/README.md](Reactor/README.md)
 - **`.gitignore` cleanup**: adds secrets (`.env.*`, keys), more checkpoint/log formats (`*.pt`, `*.onnx`, `runs/`, `wandb/`, `*.nosync/`), Python tool caches; un-ignores the small doc figures (`docs/**/*.png`) so devlogs render on GitHub. GIFs stay ignored (93 MB).
 - **Phase 1 moved to `BasicRetargeting/`** (`scripts/`, `assets/`, `outputs/`); `dataset/` stays shared at the root via `amass.WS`. Metrics and eval reproduce the 2026-11-26 numbers. Run commands as `.venv/bin/python BasicRetargeting/scripts/…`. → [devlog](docs/devlog/2026-12-09-move-to-basic-retargeting.md)
-- **ADR 0006 accepted**: mini ReActor layout on Unitree G1 (`BasicRetargeting/` + `reactor/core` sim-agnostic). → [ADR](docs/adr/0006-mini-reactor-layout.md)
+- **ADR 0006 accepted**: mini ReActor layout on Unitree G1 (`BasicRetargeting/` + `Reactor/core` sim-agnostic). → [ADR](docs/adr/0006-mini-reactor-layout.md)
 
 ## 2026-12-06
 - **Toy T1 (paper Sec. 4, eqs. 3–7)**: `toys/t1_upper_level.py` (numpy) learns the vertical offset $p_z$ for a foot 2 cm under the floor: approx. gradient eq. (6) matches the true one, TTSA reaches $p_z$ ≈ 2 cm 7× faster than waiting for convergence, stance error 20 → 0.1 mm. → [devlog](docs/devlog/2026-12-06-toy-t1-upper-level.md)

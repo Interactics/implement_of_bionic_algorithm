@@ -1,6 +1,6 @@
 # ADR 0006 · Directory layout for mini ReActor on Unitree G1
 
-**Status:** accepted (2026-12-09). Step 1 done: phase 1 moved to `BasicRetargeting/`; `reactor/` not created yet
+**Status:** accepted (2026-12-09). Step 1 done: phase 1 moved to `BasicRetargeting/`; `Reactor/` created (README only, code arrives step by step)
 
 ## Context
 The current workspace is one flat pipeline (humanoid IK → PPO tracking → metrics). The next phase is a mini ReActor
@@ -24,7 +24,7 @@ workspace/
 │   ├── assets/humanoid.xml
 │   ├── scripts/          amass.py … eval_policy.py (unchanged except dataset path)
 │   └── outputs/          git-ignored, 3.4 GB of runs stay here
-└── reactor/              phase 2, mini ReActor (python package)
+└── Reactor/              phase 2, mini ReActor (scripts run from the workspace root)
     ├── core/             simulator-agnostic, numpy/torch only, batched over N envs
     │   ├── motion.py       AMASS load + SMPL FK (moved from amass.py)
     │   ├── params.py       retargeting parameters p + projection P_P (Sec. 5)
@@ -41,7 +41,7 @@ Rules:
 1. `core/` never imports a simulator. The backend hands it plain arrays (body positions, contacts, joint state)
    shaped `(N, …)`, so the same core runs with 8 MuJoCo envs now and 4096 Isaac Lab envs later.
 2. `sim/isaaclab/` is created only when the workstation work starts (no empty placeholders).
-3. Old code is not imported by `reactor/`; the pieces worth keeping (`amass.py` FK, `metrics.py` logic) are moved
+3. Old code is not imported by `Reactor/`; the pieces worth keeping (`amass.py` FK, `metrics.py` logic) are moved
    into `core/` and generalized to the G1.
 
 ## Consequences
@@ -51,5 +51,6 @@ Rules:
   `.venv/bin/python BasicRetargeting/scripts/retarget.py …`.
 - `toys/t0_artifacts.py` reads the XM430 biped from robot_sim; it is kept as is (T0 numbers), and the G1 gets its
   own baseline table in step S1.
-- Open: PPO library. SB3 works today; `rsl_rl` is Isaac Lab's default and only needs torch, so using it from the
-  start would make the port smaller. Decide at step S2.
+- PPO library: **`rsl_rl`** (user decision, 2026-12-09). It is Isaac Lab's default and only needs torch, so the
+  MuJoCo env in S2 exposes rsl_rl's batched `VecEnv` interface and the same training code moves to Isaac Lab.
+  SB3 stays only in `BasicRetargeting/`.

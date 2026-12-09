@@ -10,6 +10,8 @@ dist/
 .mypy_cache/
 .ruff_cache/
 .ipynb_checkpoints/
+.coverage
+*.prof
 
 # --- secrets (never commit) ---
 .env
@@ -28,6 +30,8 @@ dataset/
 *.npz
 *.npy
 *.pkl
+*.h5
+*.hdf5
 
 # --- training outputs: runs, checkpoints, logs (large, regenerable) ---
 # "outputs/" matches every outputs folder (BasicRetargeting/outputs, reactor/outputs, ...)
@@ -52,6 +56,9 @@ MUJOCO_LOG.TXT
 *.jpg
 *.mp4
 *.mov
+*.webm
+*.avi
+*.mkv
 # ...except the small figures the docs link to (GIFs stay out: docs/devlog/media holds 93 MB of them)
 !docs/**/*.png
 !docs/**/*.jpg

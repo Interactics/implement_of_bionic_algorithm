@@ -3,7 +3,7 @@
 **Blocks changed:** B1–B8 (location only, no behaviour change). Decision: [ADR 0006](../adr/0006-mini-reactor-layout.md).
 
 ## Why
-The workspace stays in use for phase 2 (mini ReActor on Unitree G1, `reactor/`). The humanoid IK + PPO pipeline becomes a frozen baseline next to it.
+The workspace stays in use for phase 2 (mini ReActor on Unitree G1, `Reactor/`). The humanoid IK + PPO pipeline becomes a frozen baseline next to it.
 
 ## What
 - `git mv scripts assets → BasicRetargeting/` (history kept); `outputs/` (git-ignored, 3.4 GB) moved with plain `mv`.

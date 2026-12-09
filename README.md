@@ -30,7 +30,7 @@ BasicRetargeting/   phase 1 baseline: MuJoCo humanoid, per-frame IK + PPO tracki
   assets/           humanoid.xml (DeepMind MuJoCo humanoid, Apache-2.0)
   scripts/          amass.py (SMPL FK), play_amass.py, retarget.py, tracking_env.py, train_tracking.py, plot_training.py, metrics.py, eval_policy.py, spawn_humanoid.py, extract_amass_clips.py
   outputs/          generated runs/images (git-ignored)
-reactor/            phase 2: mini ReActor on Unitree G1 (planned, ADR 0006)
+Reactor/            phase 2: mini ReActor on Unitree G1 (ADR 0006, see Reactor/README.md)
 ```
 
 Run every command from the workspace root.
