@@ -1,35 +1,66 @@
+# --- Python / tooling ---
 .venv/
+venv/
 __pycache__/
-*.pyc
-.DS_Store
-outputs/
-# mocap datasets and checkpoints are large/licensed; keep them out of git
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# --- secrets (never commit) ---
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+.claude/settings.local.json
+
+# --- licensed data: AMASS clips, SMPL/SMPL+H body models (not redistributable) ---
 data/
 dataset/
-checkpoints/
-logs/
-# dataset archives / mocap clips / body models anywhere in the repo (licensed, not redistributable)
 *.tar.bz2
 *.tar.gz
 *.zip
 *.npz
+*.npy
 *.pkl
-# rendered animations are large; regenerate with retarget.py --gif / render scripts
+
+# --- training outputs: runs, checkpoints, logs (large, regenerable) ---
+# "outputs/" matches every outputs folder (BasicRetargeting/outputs, reactor/outputs, ...)
+outputs/
+checkpoints/
+logs/
+runs/
+wandb/
+*.nosync/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+events.out.tfevents.*
+*.log
+nohup.out
+MUJOCO_LOG.TXT
+
+# --- rendered media (large; regenerate with --gif / render scripts) ---
 *.gif
 *.png
+*.jpg
 *.mp4
 *.mov
-# logs, TensorBoard events, crash logs
-*.log
-events.out.tfevents.*
-MUJOCO_LOG.TXT
-nohup.out
-# editors / OS / tooling
+# ...except the small figures the docs link to (GIFs stay out: docs/devlog/media holds 93 MB of them)
+!docs/**/*.png
+!docs/**/*.jpg
+
+# --- editors / OS ---
+.DS_Store
+Thumbs.db
 .vscode/
 .idea/
 *.swp
 *~
-.ipynb_checkpoints/
 .obsidian/
-.claude/settings.local.json
-.env
