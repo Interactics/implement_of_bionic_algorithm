@@ -4,6 +4,8 @@
 
 System model of the ReActor reimplementation. Diagrams are Mermaid (they render on GitHub). **Update this file whenever a block, interface or flow changes**; devlogs name the blocks they touch by ID (B1…B8).
 
+> **Location (2026-12-09, ADR 0006):** blocks B1–B8 are the phase-1 baseline and live in `BasicRetargeting/`; the `scripts/`, `assets/`, `outputs/` paths below are relative to that folder. `dataset/` stays at the workspace root (shared). The mini ReActor on Unitree G1 will go to `reactor/`.
+
 ## 1. Block diagram
 
 ```mermaid

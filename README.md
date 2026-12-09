@@ -23,16 +23,23 @@ uv pip install -p .venv -r requirements.txt
 ## Layout
 
 ```
-assets/    robot models (assets/humanoid.xml: DeepMind MuJoCo humanoid, Apache-2.0)
-scripts/   amass.py (SMPL FK), play_amass.py, retarget.py, tracking_env.py, train_tracking.py, plot_training.py, metrics.py, eval_policy.py, spawn_humanoid.py, extract_amass_clips.py
-outputs/   generated images/videos (git-ignored)
+dataset/            AMASS CMU clips (git-ignored, shared)
+docs/               architecture, ADRs, devlogs, results (shared)
+toys/               one small stand-alone project per paper section (T0, T1, ...)
+BasicRetargeting/   phase 1 baseline: MuJoCo humanoid, per-frame IK + PPO tracking
+  assets/           humanoid.xml (DeepMind MuJoCo humanoid, Apache-2.0)
+  scripts/          amass.py (SMPL FK), play_amass.py, retarget.py, tracking_env.py, train_tracking.py, plot_training.py, metrics.py, eval_policy.py, spawn_humanoid.py, extract_amass_clips.py
+  outputs/          generated runs/images (git-ignored)
+reactor/            phase 2: mini ReActor on Unitree G1 (planned, ADR 0006)
 ```
+
+Run every command from the workspace root.
 
 ## Usage
 
 ```bash
-.venv/bin/python scripts/spawn_humanoid.py          # print body tree, render outputs/spawn.png
-.venv/bin/python scripts/spawn_humanoid.py --view   # interactive viewer
+.venv/bin/python BasicRetargeting/scripts/spawn_humanoid.py          # print body tree, render BasicRetargeting/outputs/spawn.png
+.venv/bin/python BasicRetargeting/scripts/spawn_humanoid.py --view   # interactive viewer
 ```
 
 ### Mocap data
@@ -40,35 +47,35 @@ outputs/   generated images/videos (git-ignored)
 Download **CMU (SMPL+H G)** from https://amass.is.tue.mpg.de into `dataset/` (registration required), then keep only the clips listed in the script:
 
 ```bash
-.venv/bin/python scripts/extract_amass_clips.py dataset/CMU.tar.bz2   # -> dataset/CMU/...
+.venv/bin/python BasicRetargeting/scripts/extract_amass_clips.py dataset/CMU.tar.bz2   # -> dataset/CMU/...
 ```
 
 Play a clip as a skeleton (needs the "Extended SMPL+H model" from https://mano.is.tue.mpg.de in `dataset/smpl/{male,female}/model.npz`):
 
 ```bash
-.venv/bin/mjpython scripts/play_amass.py dataset/CMU/05/05_02_poses.npz        # live viewer
-.venv/bin/python   scripts/play_amass.py dataset/CMU/05/05_02_poses.npz --png  # outputs/05_02_poses.png
+.venv/bin/mjpython BasicRetargeting/scripts/play_amass.py dataset/CMU/05/05_02_poses.npz        # live viewer
+.venv/bin/python   BasicRetargeting/scripts/play_amass.py dataset/CMU/05/05_02_poses.npz --png  # BasicRetargeting/outputs/05_02_poses.png
 ```
 
-Kinematic retargeting (IK, no learning) onto the humanoid, saved to `outputs/retarget/<clip>.npz` (qpos per frame) + `.png`:
+Kinematic retargeting (IK, no learning) onto the humanoid, saved to `BasicRetargeting/outputs/retarget/<clip>.npz` (qpos per frame) + `.png`:
 
 ```bash
-.venv/bin/python   scripts/retarget.py dataset/CMU/05/05_02_poses.npz          # solve + snapshot
-.venv/bin/mjpython scripts/retarget.py dataset/CMU/05/05_02_poses.npz --view   # solve + live playback
-.venv/bin/python   scripts/retarget.py dataset/CMU/05/05_02_poses.npz --gif    # solve + IK-only GIF (*_ik.gif)
+.venv/bin/python   BasicRetargeting/scripts/retarget.py dataset/CMU/05/05_02_poses.npz          # solve + snapshot
+.venv/bin/mjpython BasicRetargeting/scripts/retarget.py dataset/CMU/05/05_02_poses.npz --view   # solve + live playback
+.venv/bin/python   BasicRetargeting/scripts/retarget.py dataset/CMU/05/05_02_poses.npz --gif    # solve + IK-only GIF (*_ik.gif)
 ```
 
-RL motion tracking (ReActor lower level: PD setpoints + residual root wrench, Tab. 1 rewards, PPO), reference = the IK retarget above. Runs go to `outputs/tracking/<clip>_<t0>-<t1>/`:
+RL motion tracking (ReActor lower level: PD setpoints + residual root wrench, Tab. 1 rewards, PPO), reference = the IK retarget above. Runs go to `BasicRetargeting/outputs/tracking/<clip>_<t0>-<t1>/`:
 
 ```bash
-.venv/bin/python   scripts/train_tracking.py --clip 05_02_poses --t1 4 --steps 20e6   # train (Ctrl-C safe, checkpoints every ~1M steps)
-.venv/bin/python   scripts/train_tracking.py --clip 05_02_poses --t1 4 --resume       # continue
-.venv/bin/mjpython scripts/train_tracking.py --clip 05_02_poses --t1 4 --play         # watch latest checkpoint
-.venv/bin/mjpython scripts/train_tracking.py --clip 05_02_poses --t1 4 --play --best  # watch best evaluated model (add --tag NAME for a tagged run)
-.venv/bin/tensorboard --logdir outputs/tracking                                   # live curves at http://localhost:6006
-.venv/bin/python   scripts/plot_training.py outputs/tracking/05_02_poses_0-4         # static curves.png from progress.csv
-.venv/bin/python   scripts/metrics.py outputs/retarget/*.npz                       # Tab. 3 metrics for IK results
-.venv/bin/python   scripts/eval_policy.py outputs/tracking/07_01_poses_0-2.6_q              # policy: falls, error, IK vs RL metrics
+.venv/bin/python   BasicRetargeting/scripts/train_tracking.py --clip 05_02_poses --t1 4 --steps 20e6   # train (Ctrl-C safe, checkpoints every ~1M steps)
+.venv/bin/python   BasicRetargeting/scripts/train_tracking.py --clip 05_02_poses --t1 4 --resume       # continue
+.venv/bin/mjpython BasicRetargeting/scripts/train_tracking.py --clip 05_02_poses --t1 4 --play         # watch latest checkpoint
+.venv/bin/mjpython BasicRetargeting/scripts/train_tracking.py --clip 05_02_poses --t1 4 --play --best  # watch best evaluated model (add --tag NAME for a tagged run)
+.venv/bin/tensorboard --logdir BasicRetargeting/outputs/tracking                                   # live curves at http://localhost:6006
+.venv/bin/python   BasicRetargeting/scripts/plot_training.py BasicRetargeting/outputs/tracking/05_02_poses_0-4         # static curves.png from progress.csv
+.venv/bin/python   BasicRetargeting/scripts/metrics.py BasicRetargeting/outputs/retarget/*.npz                       # Tab. 3 metrics for IK results
+.venv/bin/python   BasicRetargeting/scripts/eval_policy.py BasicRetargeting/outputs/tracking/07_01_poses_0-2.6_q              # policy: falls, error, IK vs RL metrics
 ```
 
 ## Progress

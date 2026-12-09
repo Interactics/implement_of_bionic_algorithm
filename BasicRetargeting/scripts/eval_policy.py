@@ -1,6 +1,6 @@
 """Evaluate a trained tracking policy against the IK-only baseline on the same segment.
 
-  .venv/bin/python scripts/eval_policy.py outputs/tracking/07_01_poses_0-2.6_q
+  .venv/bin/python BasicRetargeting/scripts/eval_policy.py BasicRetargeting/outputs/tracking/07_01_poses_0-2.6_q
 
 Run folder name gives clip and segment (<clip>_<t0>-<t1>[_tag]). Uses best_model.zip.
 Robustness: deterministic rollouts from about 20 evenly spaced start frames (falls).
@@ -14,7 +14,7 @@ import numpy as np
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
 
-from amass import ROOT, load_clip
+from amass import ROOT, WS, load_clip
 from metrics import evaluate, reference_contact
 from tracking_env import TrackingEnv
 
@@ -50,7 +50,7 @@ fell, Q_rl, E, F = roll(0)
 
 # reference contact from the source clip, sampled at the policy rate (50 Hz) and at the IK rate
 r = np.load(ref)
-P, fps = load_clip(ROOT / str(r["source"]))
+P, fps = load_clip(WS / str(r["source"]))
 C = reference_contact(P, fps)
 dt = 0.02
 idx_rl = np.minimum(np.round((t0 + np.arange(len(Q_rl)) * dt) * fps).astype(int), len(P) - 1)

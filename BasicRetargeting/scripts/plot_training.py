@@ -1,6 +1,6 @@
 """Plot a training run's progress.csv (TensorBoard-style curves) to <run>/curves.png.
 
-  .venv/bin/python scripts/plot_training.py outputs/tracking/05_02_poses_0-4
+  .venv/bin/python BasicRetargeting/scripts/plot_training.py BasicRetargeting/outputs/tracking/05_02_poses_0-4
 """
 import csv
 import sys

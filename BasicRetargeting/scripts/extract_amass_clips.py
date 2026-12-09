@@ -1,6 +1,6 @@
 """Pull a few clips out of the AMASS CMU archive without extracting the whole thing.
 
-  .venv/bin/python scripts/extract_amass_clips.py dataset/CMU.tar.bz2
+  .venv/bin/python BasicRetargeting/scripts/extract_amass_clips.py dataset/CMU.tar.bz2
   -> dataset/CMU/<subject>/<clip>.npz   (then you can delete the archive)
 """
 import sys

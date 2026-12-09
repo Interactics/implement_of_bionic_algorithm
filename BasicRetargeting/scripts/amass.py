@@ -3,7 +3,8 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent  # BasicRetargeting/ (assets, outputs)
+WS = ROOT.parent  # workspace/ (shared dataset; clip paths in outputs are relative to it)
 NJ = 22  # SMPL body joints; the remaining 30 of SMPL+H are fingers
 PARENTS = np.array([-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19])
 NAMES = ["pelvis", "l_hip", "r_hip", "spine1", "l_knee", "r_knee", "spine2", "l_ankle", "r_ankle", "spine3",
@@ -33,7 +34,7 @@ def axis_angle_to_mat(aa):
 
 def rest_joints(d):
     """Actor-specific rest joints from the SMPL+H model, or the approximate fallback."""
-    path = ROOT / "dataset/smpl" / str(d["gender"]) / "model.npz"
+    path = WS / "dataset/smpl" / str(d["gender"]) / "model.npz"
     if not path.exists():
         print(f"warning: {path} missing, using approximate SMPL skeleton")
         return APPROX_REST

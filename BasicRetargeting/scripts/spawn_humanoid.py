@@ -1,7 +1,7 @@
 """Spawn the MuJoCo humanoid (assets/humanoid.xml).
 
-  .venv/bin/python scripts/spawn_humanoid.py            # print skeleton, save outputs/*.png, simulate 2 s
-  .venv/bin/python scripts/spawn_humanoid.py --view     # interactive viewer (plain python; mjpython is only for launch_passive)
+  .venv/bin/python BasicRetargeting/scripts/spawn_humanoid.py            # print skeleton, save outputs/*.png, simulate 2 s
+  .venv/bin/python BasicRetargeting/scripts/spawn_humanoid.py --view     # interactive viewer (plain python; mjpython is only for launch_passive)
 """
 import sys
 from pathlib import Path

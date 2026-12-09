@@ -1,7 +1,7 @@
 """Kinematic evaluation metrics (ReActor Tab. 3) for a humanoid qpos sequence.
 
-  .venv/bin/python scripts/metrics.py outputs/retarget/05_02_poses.npz [...]   # IK results
-  .venv/bin/python scripts/metrics.py --check                                 # self-check
+  .venv/bin/python BasicRetargeting/scripts/metrics.py BasicRetargeting/outputs/retarget/05_02_poses.npz [...]   # IK results
+  .venv/bin/python BasicRetargeting/scripts/metrics.py --check                                 # self-check
 
 Ground penetration: fraction of frames with floor penetration > 1 cm; depth = mean over those frames
                     (deepest contact per frame).
@@ -17,7 +17,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from amass import ROOT, load_clip
+from amass import ROOT, WS, load_clip
 
 model = mujoco.MjModel.from_xml_path(str(ROOT / "assets/humanoid.xml"))
 data = mujoco.MjData(model)
@@ -112,7 +112,7 @@ if __name__ == "__main__":
           f"{'slide cm/s':>10s} | {'float cm':>8s}")
     for f in sys.argv[1:]:
         r = np.load(f)
-        P, fps = load_clip(ROOT / str(r["source"]))
+        P, fps = load_clip(WS / str(r["source"]))
         m = evaluate(r["qpos"], float(r["fps"]), reference_contact(P, fps))
         print(f"{Path(f).stem:14s} {m['contact_frac']:7.2f} | {m['ground_time']:9.2f} / {m['ground_cm']:6.1f}"
               f"    | {m['self_time']:7.2f} / {m['self_cm']:6.1f}    | {m['slide_cm_s']:10.1f} | {m['float_cm']:8.1f}")

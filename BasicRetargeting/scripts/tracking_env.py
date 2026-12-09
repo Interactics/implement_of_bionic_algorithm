@@ -110,7 +110,11 @@ class TrackingEnv(gym.Env):
         nj = m.nu
         f_next = min(self.f + 1, self.T - 1)
         # ponytail: residual setpoints around the reference; absolute setpoints (paper) learn slower
+        
+        #### 
         target = self.ref_q[f_next, self.qadr] + ACT_SCALE * a[:nj]
+
+
         if self.residual_force:
             w = np.sign(a[nj:]) * np.maximum(0, np.abs(a[nj:]) - DEADBAND)  # Eq. 19
             d.xfrc_applied[self.torso] = np.concatenate([w[:3] * F_MAX, w[3:] * TAU_MAX])
@@ -163,6 +167,11 @@ class TrackingEnv(gym.Env):
         self.last_terms = terms  # weighted, before the penalty clip
         info = dict(torso_pos_err=np.linalg.norm(d.qpos[:3] - self.ref_q[f, :3]), torso_ori_err=root_ori)
         return r, info
+
+
+#### Observation // State representation (Eq. 20, with RSI instead of psi)
+
+
 
     def _obs(self):
         m, d, f = self.model, self.data, min(self.f + 1, self.T - 1)

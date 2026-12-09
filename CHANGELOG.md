@@ -2,7 +2,20 @@
 
 Newest first. Details in `docs/devlog/`, design decisions in `docs/adr/`.
 
+## 2026-12-09
+- **`.gitignore` cleanup**: adds secrets (`.env.*`, keys), more checkpoint/log formats (`*.pt`, `*.onnx`, `runs/`, `wandb/`, `*.nosync/`), Python tool caches; un-ignores the small doc figures (`docs/**/*.png`) so devlogs render on GitHub. GIFs stay ignored (93 MB).
+- **Phase 1 moved to `BasicRetargeting/`** (`scripts/`, `assets/`, `outputs/`); `dataset/` stays shared at the root via `amass.WS`. Metrics and eval reproduce the 2026-11-26 numbers. Run commands as `.venv/bin/python BasicRetargeting/scripts/…`. → [devlog](docs/devlog/2026-12-09-move-to-basic-retargeting.md)
+- **ADR 0006 accepted**: mini ReActor layout on Unitree G1 (`BasicRetargeting/` + `reactor/core` sim-agnostic). → [ADR](docs/adr/0006-mini-reactor-layout.md)
+
+## 2026-12-06
+- **Toy T1 (paper Sec. 4, eqs. 3–7)**: `toys/t1_upper_level.py` (numpy) learns the vertical offset $p_z$ for a foot 2 cm under the floor: approx. gradient eq. (6) matches the true one, TTSA reaches $p_z$ ≈ 2 cm 7× faster than waiting for convergence, stance error 20 → 0.1 mm. → [devlog](docs/devlog/2026-12-06-toy-t1-upper-level.md)
+- **Toy T0 (paper Sec. 1, Tab. 3)**: `toys/t0_artifacts.py` measures artifacts of the robot_sim biped walk: IK reference self-collides in 30 % of frames, open-loop replay falls at 1.96 s (52 mm/s sliding), RL tracking removes collisions (11 mm/s sliding). Start of the per-section toy-project series. → [devlog](docs/devlog/2026-12-06-toy-t0-artifacts.md)
+
 ## 2026-11-26
+- **Salsa 60_01 (37 s) trained, 30M**: 0/21 falls, 7.4 cm body error, 23 N helper force; queue finished. → [devlog](docs/devlog/2026-11-25-more-motions.md)
+- **Salsa (60_01) trained to 30M**: 0/21 falls, 7.4 cm body error, 23 N helper force (lowest of all clips); ground/self-penetration both drop to 0. All 4 training-queue clips now evaluated IK vs RL. → [devlog](docs/devlog/2026-11-25-more-motions.md)
+- **Salsa 60_01 done + results summary**: 0/21 falls over 37 s, 7.4 cm error, 23 N helper force. All clips IK vs RL in one table → [results](docs/results/2026-11-26-ik-vs-rl.md)
+- **05_06 dance trained to 30M**: body error 13.9 → 8.8 cm, helper force 153 → 63 N, foot sliding now below IK. → [devlog](docs/devlog/2026-11-25-more-motions.md)
 - **RL architecture figure** for slides: `docs/media/rl-architecture.svg` / `.png`, linked from the [control architecture](docs/control-architecture.md).
 - **IK vs RL evaluation**: `scripts/eval_policy.py` (falls, body error, helper force, Tab. 3 metrics vs IK) + quiz 05. Walks 02_01 / 07_01: 0 falls; RL removes self-penetration, near-zero ground penetration, foot sliding −25…50 %. → [devlog](docs/devlog/2026-11-25-more-motions.md)
 

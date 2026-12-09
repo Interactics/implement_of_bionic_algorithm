@@ -1,7 +1,7 @@
 """Kinematic retargeting (no learning): AMASS/SMPL clip -> MuJoCo humanoid qpos via per-frame IK.
 
-  .venv/bin/python   scripts/retarget.py [clip.npz]          # solve, save outputs/retarget/<clip>.npz + .png
-  .venv/bin/mjpython scripts/retarget.py [clip.npz] --view   # same, then play it live (orange = source)
+  .venv/bin/python   BasicRetargeting/scripts/retarget.py [clip.npz]          # solve, save outputs/retarget/<clip>.npz + .png
+  .venv/bin/mjpython BasicRetargeting/scripts/retarget.py [clip.npz] --view   # same, then play it live (orange = source)
 
 Method: source bone *directions* are kept, bone *lengths* are the humanoid's own
 (root translation scaled by leg-length ratio). Then damped least-squares IK fits the
@@ -15,7 +15,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from amass import ROOT, load_clip
+from amass import ROOT, WS, load_clip
 from play_amass import draw_skeleton
 
 # (keypoint, humanoid body, offset in body frame, SMPL joint id(s), parent keypoint, IK weight)
@@ -119,7 +119,7 @@ def ground(Q):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    clip = Path(args[0]) if args else ROOT / "dataset/CMU/05/05_02_poses.npz"
+    clip = Path(args[0]) if args else WS / "dataset/CMU/05/05_02_poses.npz"
     P, fps = load_clip(clip)
     T, scale = make_targets(P)
     t0 = time.time()

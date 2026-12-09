@@ -1,7 +1,7 @@
 """Play an AMASS clip as a stick-figure skeleton in the MuJoCo viewer.
 
-  .venv/bin/mjpython scripts/play_amass.py [clip.npz]         # live viewer (passive viewer -> mjpython on macOS)
-  .venv/bin/python   scripts/play_amass.py [clip.npz] --png   # headless: save outputs/<clip>.png
+  .venv/bin/mjpython BasicRetargeting/scripts/play_amass.py [clip.npz]         # live viewer (passive viewer -> mjpython on macOS)
+  .venv/bin/python   BasicRetargeting/scripts/play_amass.py [clip.npz] --png   # headless: save outputs/<clip>.png
 
 Uses the SMPL+H body model at dataset/smpl/{male,female}/model.npz if present
 (mano.is.tue.mpg.de, "Extended SMPL+H model"), else an approximate skeleton.
@@ -13,7 +13,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from amass import NJ, PARENTS, ROOT, load_clip
+from amass import NJ, PARENTS, ROOT, WS, load_clip
 
 FLOOR_XML = """
 <mujoco><visual><global offwidth="1280" offheight="960"/><headlight ambient=".4 .4 .4" diffuse=".6 .6 .6"/></visual>
@@ -37,7 +37,7 @@ def draw_skeleton(scn, joints, rgba=(0.9, 0.5, 0.2, 1.0)):
 
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    clip = Path(args[0]) if args else ROOT / "dataset/CMU/05/05_02_poses.npz"
+    clip = Path(args[0]) if args else WS / "dataset/CMU/05/05_02_poses.npz"
     P, fps = load_clip(clip)
     print(f"{clip.name}: {len(P)} frames @ {fps:.0f} fps")
 

@@ -1,9 +1,9 @@
 """Train / play a PPO motion-tracking policy (ReActor lower level) on a retargeted clip.
 
-  .venv/bin/python   scripts/train_tracking.py --clip 05_02_poses --t1 4 --steps 20e6     # train
-  .venv/bin/python   scripts/train_tracking.py --clip 05_02_poses --t1 4 --resume          # continue
-  .venv/bin/mjpython scripts/train_tracking.py --clip 05_02_poses --t1 4 --play            # watch latest
-  .venv/bin/mjpython scripts/train_tracking.py --clip 05_02_poses --t1 4 --play --best     # watch best (eval)
+  .venv/bin/python   BasicRetargeting/scripts/train_tracking.py --clip 05_02_poses --t1 4 --steps 20e6     # train
+  .venv/bin/python   BasicRetargeting/scripts/train_tracking.py --clip 05_02_poses --t1 4 --resume          # continue
+  .venv/bin/mjpython BasicRetargeting/scripts/train_tracking.py --clip 05_02_poses --t1 4 --play            # watch latest
+  .venv/bin/mjpython BasicRetargeting/scripts/train_tracking.py --clip 05_02_poses --t1 4 --play --best     # watch best (eval)
   add --tag NAME to keep runs apart (outputs/tracking/<clip>_<t0>-<t1>_<tag>/)
 
 Reference: outputs/retarget/<clip>.npz (run scripts/retarget.py first).
