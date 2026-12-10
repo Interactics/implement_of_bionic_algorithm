@@ -2,6 +2,7 @@
 
   .venv/bin/python -m Reactor.train --iters 1000 [--envs 32] [--clips 07_01 05_02 ...] [--run name] [--resume model.pt]
   S3 (ADR 0008): add --ttsa [--eta 1e-4] [--ik-every 100] to update the retargeting parameters p every iteration.
+  Workstation (ADR 0009): --sim isaaclab --envs 4096 --steps 24 [Isaac Lab launcher args, e.g. --device cuda:0].
 
 Logs + checkpoints: Reactor/outputs/s2_tracking/<run>/ (tensorboard --logdir Reactor/outputs/s2_tracking).
 """
@@ -83,10 +84,28 @@ def main():
     ap.add_argument("--ttsa", action="store_true")
     ap.add_argument("--eta", type=float, default=1e-4)
     ap.add_argument("--ik-every", type=int, default=100)
-    a = ap.parse_args()
-    env = G1TrackingEnv([clip_path(c) for c in a.clips], num_envs=a.envs)
+    ap.add_argument("--sim", choices=["mujoco", "isaaclab"], default="mujoco")
+    a, rest = ap.parse_known_args()
+    clips = [clip_path(c) for c in a.clips]
+    if a.sim == "mujoco":
+        if rest:
+            ap.error(f"unrecognized arguments: {rest}")
+        learn(a, G1TrackingEnv(clips, num_envs=a.envs))
+        return
+    from isaaclab.app import add_launcher_args, launch_simulation
+    from Reactor.sim.isaaclab.g1_tracking_env import G1TrackingEnvCfg, make_env
+    lp = argparse.ArgumentParser()
+    add_launcher_args(lp)
+    cfg = G1TrackingEnvCfg()
+    with launch_simulation(cfg, lp.parse_args(rest)):
+        env, venv = make_env(cfg, clips, a.envs)
+        learn(a, env, venv, env.device)
+
+
+def learn(a, env, venv=None, device="cpu"):
+    """env: the tracking env (S3 hooks); venv: what rsl_rl steps (the env itself, or Isaac Lab's wrapper)."""
     log_dir = str(WS / "Reactor/outputs/s2_tracking" / a.run)
-    runner = OnPolicyRunner(env, train_cfg(a.steps), log_dir=log_dir)
+    runner = OnPolicyRunner(venv or env, train_cfg(a.steps), log_dir=log_dir, device=device)
     if a.resume:
         runner.load(a.resume)
     if a.ttsa:
