@@ -33,6 +33,6 @@ Run from the workspace root as modules, e.g. `.venv/bin/python -m Reactor.sim.mu
 | S0 | – | folder layout, G1 model from Menagerie, `sim/mujoco/spawn_g1.py` | done (stands 3 s on keyframe setpoints) |
 | S1a | Sec. 5 | 14 body pairs, T-pose calibration, g = f(m, p) for the 07_01 walk (eqs. 8–14) | done |
 | S1b | Sec. 5 | IK of g onto G1 qpos (kinematic baseline + PPO init), Tab. 3 metrics on G1 | done (`-m Reactor.sim.mujoco.kinematic_baseline`) |
-| S2 | Sec. 6 | PPO tracking on G1 with a fixed reference (rsl_rl, batched VecEnv) | done for 07_01 (`-m Reactor.train`, `-m Reactor.sim.mujoco.eval_tracking`) |
-| S3 | Sec. 4 | update p during PPO with TTSA | – |
+| S2 | Sec. 6 | PPO tracking on G1 with a fixed reference (rsl_rl, batched VecEnv) | done: 07_01 alone, then all 5 clips (walks finish, dances fall; `-m Reactor.train`, `-m Reactor.sim.mujoco.eval_tracking`) |
+| S3 | Sec. 4 | update p during PPO with TTSA | implemented (`train.py --ttsa`, `eval_tracking.py --params`); v2 stable, gain over S2 not resolvable on the Mac → Isaac Lab (ADR 0009) |
 | S4 | Tab. 3/4 | IK vs mini ReActor comparison | – |

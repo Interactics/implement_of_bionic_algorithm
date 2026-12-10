@@ -115,6 +115,8 @@ flowchart LR
     IK -->|"qpos_t, qvel_t = start states (RSI)"| ENV["R4 Tracking env (rsl_rl VecEnv)<br/>sim/mujoco/tracking_env.py"]
     C2 -->|g_t| ENV
     C4["C4 Reward (Tab. 1)<br/>core/reward.py"] --> ENV
+    ENV -->|"batch D: sim frames s_t"| C5["C5 Upper level TTSA (eqs. 6-7)<br/>core/upper.py + train.py --ttsa"]
+    C5 -->|"p (set_params)"| ENV
     ENV <-->|"obs, reward / action"| PPO["PPO (rsl_rl)<br/>Reactor/train.py"]
     PPO -->|policy| EV["Eval from frame 0<br/>eval_tracking.py"]
     EV --> C3
@@ -128,6 +130,7 @@ flowchart LR
 | C3 Metrics | `Reactor/core/metrics.py` | per-frame depths, foot xy/gap, contact | Tab. 3 numbers | done (S1b) |
 | R3 IK baseline | `Reactor/sim/mujoco/ik.py`, `kinematic_baseline.py` | $g_t$, R1 | `Reactor/outputs/s1b_ik/<clip>/` (ik.npz, overlay.gif, robot.gif) | done (S1b) |
 | C4 Reward | `Reactor/core/reward.py` | sim and reference frames, torques, actions, wrench (torch, batched) | Tab. 1 terms | done (S2) |
+| C5 Upper level | `Reactor/core/upper.py`, `Reactor/train.py --ttsa` | batch $\mathcal D$ (source frames, sim frames), $p$ | new $p$, `p_<it>.npz`, `Upper/*` logs | done (S3 v2) |
 | R4 Tracking env | `Reactor/sim/mujoco/tracking_env.py`, `Reactor/train.py`, `eval_tracking.py` | $g_t$, IK start states, C4 | policy checkpoints, `Reactor/outputs/s2_tracking/<run>/` | done (S2, 07_01) |
 | R1 Robot model | `Reactor/robots/g1/` | — | MJCF + 35 meshes, pairs, T-pose | done |
 | R2 MuJoCo backend | `Reactor/sim/mujoco/` | R1, C2 | nominal frames, renders | spawn + reference render |

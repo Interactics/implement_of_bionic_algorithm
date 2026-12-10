@@ -2,7 +2,12 @@
 
 Newest first. Details in `docs/devlog/`, design decisions in `docs/adr/`.
 
+## 2026-12-10
+- **S3: TTSA update of p** (ADR 0008 accepted + amended): `core/upper.py` (autograd gradient, eqs. 6–7, 10–11, 17), env records $\mathcal D$, `train.py --ttsa`, `eval_tracking.py --params`. v1 drifted (7 cm common sideways shift chasing the robot); v2 ($\eta$ 1e-4, common shift removed) moves the reference 3.4 cm, mostly shape. S2b-cont vs S3 within checkpoint noise (resume perturbs the policy) → fair comparison moves to Isaac Lab. → [devlog](docs/devlog/2026-12-10-s3-ttsa.md)
+- **ADR 0009 (proposed):** Isaac Lab backend for the RTX 5090; `Reactor/sim/isaaclab/README.md` holds the plan.
+
 ## 2026-12-09
+- **S2b: one policy for all 5 clips** (2000 it, 80 min): walks finish from frame 0 (07_01 8.2 cm / 3.9 % root force, better than S2 alone); dances fall (05_02 at 5.5 s, salsa at 4 s, 05_06 at 0.6 s with 39 % root force). Self-penetration 0 and floating ≤ 0.7 cm on all clips. → [devlog](docs/devlog/2026-12-09-s2b-all-clips.md)
 - **S2: PPO tracking on G1** (rsl_rl 6.1.0, MuJoCo, ADR 0007 accepted + amended): Tab. 1 reward (`Reactor/core/reward.py`), tracking env (`Reactor/sim/mujoco/tracking_env.py`), `Reactor/train.py`, `eval_tracking.py`. Run 1 learned to fall (negative step reward); run 2 clips reward at 0, std 0.2 → 07_01 finished from frame 0, 9.0 cm error, 9.2 % root force, 0 self-collision, 0.2 cm floating. → [devlog](docs/devlog/2026-12-09-s2-ppo-tracking.md)
 - **Reactor outputs reorganized** into one folder per step and clip (`s0_spawn/`, `s1a_reference/<clip>/`, `s1b_ik/<clip>/{ik.npz, overlay.gif, robot.gif}`); S1b also writes a robot-only GIF.
 - **S1b: kinematic baseline on G1**: IK of $g_t$ (`Reactor/sim/mujoco/ik.py`, restart on stuck frames) + Tab. 3 metrics (`Reactor/core/metrics.py`) for all 5 clips. Pos. error ≈ 4.5 cm (arms 6–8 cm), walks self-collide (02_01: 40 %), feet float 1.3–3.4 cm, 05_06 hits G1's 30° waist-pitch limit. → [devlog](docs/devlog/2026-12-09-s1b-kinematic-baseline.md)

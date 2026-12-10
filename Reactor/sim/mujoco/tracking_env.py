@@ -11,9 +11,11 @@ import torch
 from tensordict import TensorDict
 from rsl_rl.env import VecEnv
 
+from Reactor.core import reference as ref
 from Reactor.core import reward as rw
 from Reactor.core.motion import WS
 from Reactor.robots.g1.config import PAIRS
+from Reactor.sim.mujoco import ik
 from Reactor.sim.mujoco.g1 import body_ids, build_reference, load
 from Reactor.sim.mujoco.show_reference import clip_name
 
@@ -45,7 +47,7 @@ class G1TrackingEnv(VecEnv):
 
         self.clips = []                          # per clip: reference g, IK poses/velocities, fps
         for clip in clips:
-            m, _, g, _, _ = build_reference(clip, self.model, self.datas[0])
+            m, cal, g, z_nom, _ = build_reference(clip, self.model, self.datas[0])
             ik = WS / f"Reactor/outputs/s1b_ik/{clip_name(clip)}/ik.npz"
             if not ik.exists():
                 raise FileNotFoundError(f"{ik} missing: run `-m Reactor.sim.mujoco.kinematic_baseline {clip}` first")
@@ -54,7 +56,10 @@ class G1TrackingEnv(VecEnv):
             for t in range(len(Q) - 1):
                 mujoco.mj_differentiatePos(self.model, Qd[t], 1.0 / m["fps"], Q[t], Q[t + 1])
             Qd[-1] = Qd[-2]
-            self.clips.append(dict(g=g, Q=Q, Qd=Qd, fps=m["fps"], T=len(Q), name=clip_name(clip)))
+            self.clips.append(dict(g=g, Q=Q, Qd=Qd, fps=m["fps"], T=len(Q), name=clip_name(clip), m=m, c=cal, z_nom=z_nom))
+        self.p = ref.zero_params(len(PAIRS))
+        self.record = False                      # S3: collect (clip, frame, sim frames) pairs D for the upper level
+        self.D = []
         self.fails, self.episodes = np.zeros(len(self.clips)), np.zeros(len(self.clips))
 
         N = num_envs
@@ -73,6 +78,33 @@ class G1TrackingEnv(VecEnv):
     def _target(self, i, f):
         g = self.clips[self.clip_id[i]]["g"]
         return {k: g[k][f] for k in ("x", "R", "v", "w")}
+
+    # --- upper level (S3) ------------------------------------------------------------------------------------
+    def set_params(self, p):
+        """New retargeting parameters p -> rebuild the reference g of every clip (eqs. 10-13)."""
+        self.p = p
+        for c in self.clips:
+            c["g"] = ref.reference(c["m"], c["c"], p, c["z_nom"])
+
+    def refresh_ik(self):
+        """Re-solve the RSI start poses for the current reference (they drift from g(p) as p moves)."""
+        for c in self.clips:
+            Q, _, _ = ik.solve(self.model, self.datas[0], c["g"])
+            Qd = np.zeros((len(Q), self.model.nv))
+            for t in range(len(Q) - 1):
+                mujoco.mj_differentiatePos(self.model, Qd[t], 1.0 / c["fps"], Q[t], Q[t + 1])
+            Qd[-1] = Qd[-2]
+            c["Q"], c["Qd"] = Q, Qd
+
+    def take_batch(self):
+        """D collected since the last call, as arrays: source frames of the pairs, z_nom, sim frames, clip index."""
+        D, self.D = self.D, []
+        xm, Rm, zn, xs, Rs, ks = [], [], [], [], [], []
+        for k, f, x, R in D:
+            c = self.clips[k]
+            xm.append(c["m"]["x"][f, c["c"]["src"]]); Rm.append(c["m"]["R"][f, c["c"]["src"]])
+            zn.append(c["z_nom"]); xs.append(x); Rs.append(R); ks.append(k)
+        return np.array(xm), np.array(Rm), np.array(zn), np.array(xs), np.array(Rs), np.array(ks)
 
     # --- reset -----------------------------------------------------------------------------------------------
     def reset_idx(self, ids):
@@ -148,6 +180,9 @@ class G1TrackingEnv(VecEnv):
         time_outs = ended & ~failed
         done = failed | ended
         rew[torch.as_tensor(failed)] = 0.0       # no survival bonus on the step that falls
+        if self.record:                          # eq. 7 data: pairs (s_t, g_t) of robots still tracking
+            for i in np.flatnonzero(~failed):
+                self.D.append((self.clip_id[i], self._frame(i, self.episode_length_buf[i].item()), sx[i], sR[i]))
 
         log = {f"/reward/{k}": v.mean() for k, v in terms.items() if k != "survival"}  # survival is constant
         log |= {"/track/body_err_cm": err_pos.mean() * 100, "/track/wrench_frac": np.abs(wrench[:, :3]).sum(1).mean() / (33.3 * 9.81),

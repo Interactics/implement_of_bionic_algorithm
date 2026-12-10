@@ -1,6 +1,6 @@
 # ADR 0008 · S3: learn the retargeting parameters p with TTSA (paper Sec. 4) during PPO
 
-**Status:** proposed (2026-12-09), waiting for the user's go
+**Status:** accepted (2026-12-09)
 
 ## Context
 S2 trains the policy for a fixed reference ($p = 0$). S3 closes the bilevel loop: while PPO runs, the parameters
@@ -41,3 +41,16 @@ inward (shorter reach) as S1b predicts.
 - The Isaac Lab port keeps `core/upper.py` as is; only the env's data recording changes.
 - If $p$ oscillates (policy and $p$ chasing each other), lower $\eta$ or update every $k$ iterations (the two-timescale
   idea: $p$ slower than $\phi$).
+
+## Amendment (2026-12-10): slower $\eta$, no common shift
+S3 v1 ($\eta = 5\times10^{-4}$) moved $p$ consistently (cos ≈ 0.9 between 50-it increments, not noise), but 7.4 of the
+9.3 cm reference change on 07_01 was **all bodies shifting sideways together**: the upper level pulls $g$ toward $s$,
+so it followed the robot's lateral tracking bias. Height also cancelled ($p_z = -5$ cm vs +5–9 cm per body).
+Changes (v2, `Reactor/train.py`):
+- $\eta = 10^{-4}$.
+- After every step, subtract the mean of $p_\text{pos}$ over bodies (deviation from the paper, eq. 10 has no such
+  constraint). G1 nominal body frames are within 16° of world, so the local-frame mean removes ≈ 96 % of the common mode.
+Result: reference change 3.4 cm per body (common 1.4 cm, shape 3.2 cm).
+Finding: the upper loss jump at the start (8 → 16) also happens with $p = 0$ (S2b-cont: training body error 12 → 20 cm
+after resume). Resuming from a checkpoint perturbs the policy; with ≈ 9 M samples, S2b-cont vs S3 differences are within
+checkpoint noise. The fair comparison moves to Isaac Lab (ADR 0009), S2 and S3 trained from scratch at equal budget.

@@ -1,14 +1,19 @@
 """S2: train the G1 tracking policy with rsl_rl PPO, p = 0 fixed (ADR 0007). Hyperparameters from paper Tab. 2.
 
   .venv/bin/python -m Reactor.train --iters 1000 [--envs 32] [--clips 07_01 05_02 ...] [--run name] [--resume model.pt]
+  S3 (ADR 0008): add --ttsa [--eta 1e-4] [--ik-every 100] to update the retargeting parameters p every iteration.
 
 Logs + checkpoints: Reactor/outputs/s2_tracking/<run>/ (tensorboard --logdir Reactor/outputs/s2_tracking).
 """
 import argparse
 import time
 
+import numpy as np
+
 from rsl_rl.runners import OnPolicyRunner
 
+from Reactor.core import reference as ref
+from Reactor.core import upper
 from Reactor.core.motion import WS
 from Reactor.sim.mujoco.tracking_env import G1TrackingEnv
 
@@ -31,6 +36,42 @@ def train_cfg(steps):
     )
 
 
+def ttsa(env, eta, ik_every, log_dir, delta=0.5):
+    """rsl_rl iteration callback: eqs. 3, 6, 7 -> p <- P(p - eta d~_p L), then rebuild g (and the IK starts)."""
+    env.record = True
+
+    def callback(runner, it, *_):
+        xm, Rm, zn, xs, Rs, k = env.take_batch()
+        if len(k) == 0:
+            return
+        L, g = 0.0, {"pos": 0.0, "ori": 0.0, "z": 0.0}
+        for clip in np.unique(k):                 # calibration c depends on the clip's body shape -> group by clip
+            sel = k == clip
+            Lc, gc = upper.gradient(xm[sel], Rm[sel], zn[sel], xs[sel], Rs[sel], env.clips[clip]["c"], env.p)
+            w = sel.mean()                        # eq. 7: mean over all pairs in D
+            L += w * Lc
+            g = {key: g[key] + w * gc[key] for key in g}
+        p = {key: env.p[key] - eta * g[key] for key in g}
+        # ADR 0008 amendment: no common shift of all bodies (S3 v1 drifted 7 cm sideways, chasing the robot's
+        # tracking bias). ponytail: mean over local frames; G1 nominal body frames are within 16 deg of world,
+        # so this removes ~96 % of the world-frame common mode. Exact version: rotate by R_nom before averaging.
+        p["pos"] = p["pos"] - p["pos"].mean(0)
+        p = ref.project(p, delta, delta, delta)
+        env.set_params(p)
+        if ik_every and (it + 1) % ik_every == 0:
+            env.refresh_ik()
+        w = runner.logger.writer
+        if w is not None:
+            w.add_scalar("Upper/loss", L, it)
+            w.add_scalar("Upper/p_z_cm", p["z"] * 100, it)
+            w.add_scalar("Upper/p_pos_cm_mean", np.linalg.norm(p["pos"], axis=1).mean() * 100, it)
+            w.add_scalar("Upper/p_ori_deg_mean", np.degrees(np.linalg.norm(p["ori"], axis=1).mean()), it)
+            w.add_scalar("Upper/grad_pos_norm", np.linalg.norm(g["pos"]), it)
+        if it % 50 == 0:                          # same cadence as the model checkpoints -> pair model_N with p_N
+            np.savez(f"{log_dir}/p_{it}.npz", **p, loss=L)
+    return callback
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--iters", type=int, default=1000)
@@ -39,11 +80,17 @@ def main():
     ap.add_argument("--clips", nargs="+", default=["07_01"])
     ap.add_argument("--run", default=time.strftime("%Y%m%d-%H%M%S"))
     ap.add_argument("--resume")
+    ap.add_argument("--ttsa", action="store_true")
+    ap.add_argument("--eta", type=float, default=1e-4)
+    ap.add_argument("--ik-every", type=int, default=100)
     a = ap.parse_args()
     env = G1TrackingEnv([clip_path(c) for c in a.clips], num_envs=a.envs)
-    runner = OnPolicyRunner(env, train_cfg(a.steps), log_dir=str(WS / "Reactor/outputs/s2_tracking" / a.run))
+    log_dir = str(WS / "Reactor/outputs/s2_tracking" / a.run)
+    runner = OnPolicyRunner(env, train_cfg(a.steps), log_dir=log_dir)
     if a.resume:
         runner.load(a.resume)
+    if a.ttsa:
+        runner.iteration_callbacks.append(ttsa(env, a.eta, a.ik_every, log_dir))
     runner.learn(a.iters)
 
 
