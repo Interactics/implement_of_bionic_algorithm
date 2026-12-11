@@ -3,6 +3,7 @@
 Newest first. Details in `docs/devlog/`, design decisions in `docs/adr/`.
 
 ## 2026-12-10
+- **S4 tools:** `-m Reactor.sim.mujoco.s4_compare` (IK vs policies × clips → Tab. 3 table, csv, figure), `eval_tracking --no-wrench` (helper force off) and full-clip evaluation. Mac test: policies survive 51–55 % of clips with the wrench, 20–25 % without. → [devlog](docs/devlog/2026-12-10-s4-eval-tools.md)
 - **S3: TTSA update of p** (ADR 0008 accepted + amended): `core/upper.py` (autograd gradient, eqs. 6–7, 10–11, 17), env records $\mathcal D$, `train.py --ttsa`, `eval_tracking.py --params`. v1 drifted (7 cm common sideways shift chasing the robot); v2 ($\eta$ 1e-4, common shift removed) moves the reference 3.4 cm, mostly shape. S2b-cont vs S3 within checkpoint noise (resume perturbs the policy) → fair comparison moves to Isaac Lab. → [devlog](docs/devlog/2026-12-10-s3-ttsa.md)
 - **Isaac Lab port (ADR 0009 accepted + amended):** `Reactor/sim/isaaclab/` (G1 from our MJCF, DirectRLEnv on Newton/MJWarp, same MDP and S3 hooks), `train.py --sim isaaclab`, `check_port.py` (Mac: math matches the MuJoCo env), `check_asset.py` + `WORKSTATION.md` (workstation steps). Untested on Isaac Lab itself. → [devlog](docs/devlog/2026-12-10-isaaclab-port.md)
 

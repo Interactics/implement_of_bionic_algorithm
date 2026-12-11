@@ -2,6 +2,10 @@
 
   .venv/bin/python -m Reactor.sim.mujoco.eval_tracking Reactor/outputs/s2_tracking/<run>/model_999.pt [--clip 07_01]
       [--params Reactor/outputs/s2_tracking/<run>/p_950.npz]   # S3: track the reference g(p) of learned parameters
+      [--no-wrench]   # S4: helper root wrench forced to 0 (is the motion physically possible on its own?)
+      [--no-gif]
+
+The whole clip is evaluated (the 10 s training episode cap is lifted).
 
 Writes Reactor/outputs/s2_tracking/<run>/eval_<clip>/{rollout.npz, overlay.gif, robot.gif} and prints the metrics
 next to the S1b IK baseline of the same clip.
@@ -21,9 +25,10 @@ from Reactor.sim.mujoco.tracking_env import DT, G1TrackingEnv
 from Reactor.train import clip_path, train_cfg
 
 
-def rollout(ckpt, clip, p=None):
+def rollout(ckpt, clip, p=None, no_wrench=False):
     """-> env, Q, W, frames, err (vs the original reference g(0), i.e. source fidelity), fell, err_p (vs g(p))."""
     env = G1TrackingEnv([clip_path(clip)], num_envs=1)
+    env.max_episode_length = 10 ** 9            # evaluate the full clip, not just the 10 s training episode
     g0 = env.clips[0]["g"]
     if p is not None:
         env.set_params(p)
@@ -39,7 +44,10 @@ def rollout(ckpt, clip, p=None):
     obs = env.get_observations()
     with torch.no_grad():
         while True:
-            obs, _, done, x = env.step(policy(obs))
+            act = policy(obs)
+            if no_wrench:
+                act[:, env.nj:] = 0.0           # deadband(0) = 0: no helper force at all
+            obs, _, done, x = env.step(act)
             if done[0]:
                 fell = not bool(x["time_outs"][0])
                 break
@@ -51,35 +59,59 @@ def rollout(ckpt, clip, p=None):
     return env, np.array(Q), np.array(W), np.array(frames), np.array(err), fell, np.array(err_p)
 
 
+def ik_metrics(clip, model, data):
+    """S1b IK baseline of a clip: Tab. 3 metrics over the whole clip (kinematic, no physics)."""
+    m = build_reference(clip_path(clip), model, data)[0]
+    ik = np.load(WS / f"Reactor/outputs/s1b_ik/{clip}/ik.npz")
+    res = metrics.table(*probe(model, data, ik["qpos"]), metrics.reference_contact(m["x"], m["fps"]), m["fps"])
+    T = len(ik["qpos"]) / m["fps"]
+    return dict(fell=False, dur_s=T, clip_s=T, body_cm=ik["err_pos"].mean() * 100, force_pct=0.0, **res)
+
+
+def evaluate(ckpt, clip, p=None, no_wrench=False, gifs=True, tag=""):
+    """One policy on one clip from frame 0 -> dict of Tab. 3 metrics + survival, body error, root force."""
+    env, Q, W, frames, err, fell, err_p = rollout(ckpt, clip, p, no_wrench)
+    c, model, data = env.clips[0], env.model, env.datas[0]
+    m = build_reference(clip_path(clip), model, data)[0]
+    contact = metrics.reference_contact(m["x"], m["fps"])[frames]      # source contact at the policy's frames
+    if len(Q) < 3:                              # fell at once: no motion to measure
+        res = dict.fromkeys(("ground_time", "ground_cm", "self_time", "self_cm", "slide_cm_s", "float_cm",
+                             "contact_frac"), np.nan)
+    else:
+        res = metrics.table(*probe(model, data, Q), contact, 1 / DT)
+    if gifs:
+        out = Path(ckpt).parent / f"eval_{clip}{tag}"
+        out.mkdir(exist_ok=True)
+        np.savez(out / "rollout.npz", qpos=Q, wrench=W, frames=frames, err_pos=err, err_pos_p=err_p, fell=fell)
+        render(model, data, Q, {k: c["g"][k][frames] for k in ("x", "R")}, 1 / DT, out / "overlay.gif")
+        render(model, data, Q, None, 1 / DT, out / "robot.gif")
+    force = np.abs(W[:, :3]).sum(1).mean() / (33.3 * 9.81) * 100 if len(W) else 0.0
+    return dict(fell=fell, dur_s=len(Q) * DT, clip_s=c["T"] / c["fps"], body_cm=err.mean() * 100 if len(err) else np.nan,
+                body_p_cm=err_p.mean() * 100 if len(err_p) else np.nan, force_pct=force, **res), env
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("ckpt")
     ap.add_argument("--clip", default="07_01")
     ap.add_argument("--params")
+    ap.add_argument("--no-wrench", action="store_true")
+    ap.add_argument("--no-gif", action="store_true")
     a = ap.parse_args()
-    p = None
-    if a.params:
-        z = np.load(a.params)
-        p = dict(pos=z["pos"], ori=z["ori"], z=float(z["z"]))
-    env, Q, W, frames, err, fell, err_p = rollout(a.ckpt, a.clip, p)
-    c, model, data = env.clips[0], env.model, env.datas[0]
-    out = Path(a.ckpt).parent / f"eval_{a.clip}"
-    out.mkdir(exist_ok=True)
-    fps = 1 / DT
-    m = build_reference(clip_path(a.clip), model, data)[0]
-    contact = metrics.reference_contact(m["x"], m["fps"])[frames]      # source contact at the policy's frames
-    res = metrics.table(*probe(model, data, Q), contact, fps)
-    np.savez(out / "rollout.npz", qpos=Q, wrench=W, frames=frames, err_pos=err, err_pos_p=err_p, fell=fell)
-    g = {k: c["g"][k][frames] for k in ("x", "R")}
-    render(model, data, Q, g, fps, out / "overlay.gif")
-    render(model, data, Q, None, fps, out / "robot.gif")
-    ik = np.load(WS / f"Reactor/outputs/s1b_ik/{a.clip}/ik.npz")
-    res_ik = metrics.table(*probe(model, data, ik["qpos"]), metrics.reference_contact(m["x"], m["fps"]), m["fps"])
-    print(f"{a.clip}: {'FELL' if fell else 'finished'} after {len(Q) * DT:.2f} s of {c['T'] / c['fps']:.2f} s; "
-          f"body err {err.mean() * 100:.1f} cm (vs g(p) {err_p.mean() * 100:.1f}; IK {ik['err_pos'].mean() * 100:.1f}); "
-          f"root force {np.abs(W[:, :3]).sum(1).mean() / (33.3 * 9.81) * 100:.1f} % of weight")
-    for k in res:
-        print(f"  {k:14s} policy {res[k]:7.2f}   IK {res_ik[k]:7.2f}")
+    r, env = evaluate(a.ckpt, a.clip, load_params(a.params), a.no_wrench, not a.no_gif, "_nowrench" if a.no_wrench else "")
+    ik = ik_metrics(a.clip, env.model, env.datas[0])
+    print(f"{a.clip}: {'FELL' if r['fell'] else 'finished'} after {r['dur_s']:.2f} s of {r['clip_s']:.2f} s; "
+          f"body err {r['body_cm']:.1f} cm (vs g(p) {r['body_p_cm']:.1f}; IK {ik['body_cm']:.1f}); "
+          f"root force {r['force_pct']:.1f} % of weight")
+    for k in ("ground_time", "ground_cm", "self_time", "self_cm", "slide_cm_s", "float_cm", "contact_frac"):
+        print(f"  {k:14s} policy {r[k]:7.2f}   IK {ik[k]:7.2f}")
+
+
+def load_params(path):
+    if not path:
+        return None
+    z = np.load(path)
+    return dict(pos=z["pos"], ori=z["ori"], z=float(z["z"]))
 
 
 if __name__ == "__main__":

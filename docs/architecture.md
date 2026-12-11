@@ -132,6 +132,7 @@ flowchart LR
 | C3 Metrics | `Reactor/core/metrics.py` | per-frame depths, foot xy/gap, contact | Tab. 3 numbers | done (S1b) |
 | R3 IK baseline | `Reactor/sim/mujoco/ik.py`, `kinematic_baseline.py` | $g_t$, R1 | `Reactor/outputs/s1b_ik/<clip>/` (ik.npz, overlay.gif, robot.gif) | done (S1b) |
 | C4 Reward | `Reactor/core/reward.py` | sim and reference frames, torques, actions, wrench (torch, batched) | Tab. 1 terms | done (S2) |
+| S4 Evaluation | `Reactor/sim/mujoco/s4_compare.py`, `eval_tracking.py` | checkpoints (+ `p.npz`), IK npz | `Reactor/outputs/s4/<name>/{table.md, results.csv, s4.png}` | tools ready |
 | R5 Tracking env (Isaac Lab) | `Reactor/sim/isaaclab/{assets,g1_tracking_env,check_port,check_asset}.py`, `train.py --sim isaaclab` | same as R4, G1 from `g1.xml` | same as R4 (checkpoints interchangeable) | written, untested on Isaac Lab (ADR 0009) |
 | C5 Upper level | `Reactor/core/upper.py`, `Reactor/train.py --ttsa` | batch $\mathcal D$ (source frames, sim frames), $p$ | new $p$, `p_<it>.npz`, `Upper/*` logs | done (S3 v2) |
 | R4 Tracking env | `Reactor/sim/mujoco/tracking_env.py`, `Reactor/train.py`, `eval_tracking.py` | $g_t$, IK start states, C4 | policy checkpoints, `Reactor/outputs/s2_tracking/<run>/` | done (S2, 07_01) |
