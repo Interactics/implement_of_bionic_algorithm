@@ -1,6 +1,6 @@
 """S2: train the G1 tracking policy with rsl_rl PPO, p = 0 fixed (ADR 0007). Hyperparameters from paper Tab. 2.
 
-  .venv/bin/python -m Reactor.train --iters 1000 [--envs 32] [--clips 07_01 05_02 ...] [--run name] [--resume model.pt]
+  .venv/bin/python -m Reactor.train --iters 1000 [--envs 32] [--clips 07_01 05_02 ...] [--run name] [--resume model.pt] [--seed N]
   S3 (ADR 0008): add --ttsa [--eta 1e-4] [--ik-every 100] to update the retargeting parameters p every iteration.
   Workstation (ADR 0009): --sim isaaclab --envs 4096 --steps 24 [Isaac Lab launcher args, e.g. --device cuda:0].
 
@@ -85,11 +85,18 @@ def main():
     ap.add_argument("--eta", type=float, default=1e-4)
     ap.add_argument("--ik-every", type=int, default=100)
     ap.add_argument("--sim", choices=["mujoco", "isaaclab"], default="mujoco")
+    ap.add_argument("--grounded-start", action="store_true", help="isaaclab: no episode starts in flight phases")
+    ap.add_argument("--seed", type=int, help="seeds python/numpy/torch/warp (Isaac Lab cfg.seed); unset = unseeded")
+    ap.add_argument("--init", choices=["rsi", "paper"], default="rsi",
+                    help="isaaclab: RSI from IK (ADR 0007) or the paper's learned init with phase psi (ADR 0010)")
     a, rest = ap.parse_known_args()
     clips = [clip_path(c) for c in a.clips]
     if a.sim == "mujoco":
         if rest:
             ap.error(f"unrecognized arguments: {rest}")
+        if a.seed is not None:
+            import random, torch
+            random.seed(a.seed); np.random.seed(a.seed); torch.manual_seed(a.seed)
         learn(a, G1TrackingEnv(clips, num_envs=a.envs))
         return
     from isaaclab.app import add_launcher_args, launch_simulation
@@ -97,6 +104,9 @@ def main():
     lp = argparse.ArgumentParser()
     add_launcher_args(lp)
     cfg = G1TrackingEnvCfg()
+    cfg.init = a.init
+    cfg.grounded_start = a.grounded_start
+    cfg.seed = a.seed                             # DirectRLEnv seeds everything at env init, before the networks
     with launch_simulation(cfg, lp.parse_args(rest)):
         env, venv = make_env(cfg, clips, a.envs)
         learn(a, env, venv, env.device)

@@ -22,7 +22,7 @@ from Reactor.core.motion import WS
 from Reactor.sim.mujoco.eval_tracking import evaluate, ik_metrics, load_params
 from Reactor.sim.mujoco.g1 import load
 
-COLS = [("survived", "survived [%]"), ("body_cm", "body err [cm]"), ("force_pct", "root force [% weight]"),
+COLS = [("survived", "survived [%]"), ("body_cm", "body err [cm]"), ("force_pct", "root force [% weight]"), ("torque_nm", "root torque [Nm]"),
         ("slide_cm_s", "foot slide [cm/s]"), ("float_cm", "float [cm]"), ("ground_time", "floor pen. [% frames]"),
         ("self_time", "self pen. [% frames]"), ("self_cm", "self pen. depth [cm]")]
 
@@ -62,7 +62,7 @@ def write(rows, out):
     (out / "table.md").write_text("\n".join(lines) + "\n")
 
     clips = list(dict.fromkeys(r["clip"] for r in rows))
-    shown = [c for c in COLS if c[0] in ("survived", "body_cm", "slide_cm_s", "self_time", "ground_time", "force_pct")]
+    shown = [c for c in COLS if c[0] in ("survived", "body_cm", "slide_cm_s", "self_time", "torque_nm", "force_pct")]
     fig, axes = plt.subplots(2, 3, figsize=(13, 6.5))
     wdt = 0.8 / len(methods)
     for ax, (k, h) in zip(axes.flat, shown):

@@ -37,8 +37,10 @@ brackets, e.g. `isaaclab[isaacsim,all]`, so simplest is to install both at once 
 `"isaaclab[isaacsim,rsl-rl]==3.0.0"` *(documented pattern; this exact string is not shown in the docs)*.
 Then the packages ReActor's shared code needs:
 ```bash
-uv pip install mujoco==4.0.1 tensordict tensorboard matplotlib pillow
+uv pip install mujoco==3.12.0 tensordict tensorboard matplotlib pillow
 ```
+**mujoco 3.12.0 here, not the Mac's 4.0.1**: Isaac Lab's overrides pin `mujoco~=3.12.0` (mujoco-warp 3.12 and
+isaacsim-core are built against it). Same MuJoCo on CPU and GPU is also what the sim-to-sim check wants.
 ReActor's PPO config is written for **rsl_rl 6.1** (same as the Mac). Check what the extra installed:
 ```bash
 pip show rsl-rl-lib | grep Version
@@ -67,8 +69,10 @@ Smoke test with Isaac Lab's own RL example (16 envs). Isaac Lab 3.0's **default 
 MuJoCo on the GPU)**, selected with `physics=<backend>`:
 ```bash
 isaaclab train --help           # confirm flags (e.g. whether --max_iterations exists) before relying on them
-isaaclab train --rl_library rsl_rl --task Isaac-Cartpole-Direct --num_envs 16 physics=newton_mjwarp
+isaaclab train --rl_library rsl_rl --task Isaac-Cartpole-Direct --num_envs 16 --max_iterations 20 physics=newton_mjwarp
 ```
+(No `--headless` flag in 3.0: kitless is the default. Measured 2026-12-10: 4096 envs ≈ 960 k steps/s on Cartpole,
+driver 580 works for this kitless path.)
 (The docs show this with `uv run` in front for a source checkout; in an activated venv the plain command should work.
 OV PhysX is the other backend: `physics=ovphysx`, needs the `ovphysx` extra.)
 Note how many env steps per second it reports at 4096 envs (`--num_envs 4096`); that number replaces the
@@ -90,7 +94,10 @@ python -m Reactor.core.reward && python -m Reactor.core.upper
 ```
 
 ## 5. First check: is the Isaac Lab G1 the same robot as the MuJoCo G1?
+Once per machine, convert the MJCF to USD with Kit (the pip install has the MJCF importer only as a Kit extension, so
+a kitless spawn fails with `No module named 'isaacsim.asset'`; later kitless runs reuse the cached USD):
 ```bash
+python -m Reactor.sim.isaaclab.convert_usd
 python -m Reactor.sim.isaaclab.check_asset --envs 1024
 ```
 It prints five lines. What to expect:
@@ -100,7 +107,8 @@ It prints five lines. What to expect:
 4. standing pelvis height close in both (a few mm); a big gap means PD gains or contacts differ
 5. env steps/s (the real number for the 2 B-sample budget)
 
-The first run converts `g1.xml` to USD into `Reactor/outputs/isaaclab/usd/` (cached afterwards).
+`convert_usd.py` writes the USD into `Reactor/outputs/isaaclab/usd/`; rerun it if `g1.xml` or the spawn cfg changes
+(the cache key is a hash of the spawn cfg).
 Write the five numbers into the devlog.
 
 ## 6. Smoke test, then the training runs
@@ -126,7 +134,7 @@ Checkpoints (`model_*.pt`, `p_*.npz`) can be copied back and evaluated on the Ma
 - Import error about Kit/omni at start: the env module is imported before `launch_simulation`; move the
   `Reactor.sim.isaaclab` import in `train.py` inside the `with` block.
 - MJWarp contact overflow warnings: raise `njmax` / `nconmax` in `G1TrackingEnvCfg.sim`.
-- MJCF import fails kitless: try `--viz kit` (starts Kit, which ships the importer extension; untested guess).
+- MJCF import fails kitless (`No module named 'isaacsim.asset'`): run `python -m Reactor.sim.isaaclab.convert_usd`.
 
 ## Sources
 - Isaac Lab 3.0 installation (develop docs): https://isaac-sim.github.io/IsaacLab/develop/source/isaaclab/installation.html

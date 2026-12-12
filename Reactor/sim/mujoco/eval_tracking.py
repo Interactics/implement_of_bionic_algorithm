@@ -65,7 +65,7 @@ def ik_metrics(clip, model, data):
     ik = np.load(WS / f"Reactor/outputs/s1b_ik/{clip}/ik.npz")
     res = metrics.table(*probe(model, data, ik["qpos"]), metrics.reference_contact(m["x"], m["fps"]), m["fps"])
     T = len(ik["qpos"]) / m["fps"]
-    return dict(fell=False, dur_s=T, clip_s=T, body_cm=ik["err_pos"].mean() * 100, force_pct=0.0, **res)
+    return dict(fell=False, dur_s=T, clip_s=T, body_cm=ik["err_pos"].mean() * 100, force_pct=0.0, torque_nm=0.0, **res)
 
 
 def evaluate(ckpt, clip, p=None, no_wrench=False, gifs=True, tag=""):
@@ -86,8 +86,9 @@ def evaluate(ckpt, clip, p=None, no_wrench=False, gifs=True, tag=""):
         render(model, data, Q, {k: c["g"][k][frames] for k in ("x", "R")}, 1 / DT, out / "overlay.gif")
         render(model, data, Q, None, 1 / DT, out / "robot.gif")
     force = np.abs(W[:, :3]).sum(1).mean() / (33.3 * 9.81) * 100 if len(W) else 0.0
+    torque = np.linalg.norm(W[:, 3:6], axis=1).mean() if len(W) else 0.0   # helper root torque [Nm] (force % hides it)
     return dict(fell=fell, dur_s=len(Q) * DT, clip_s=c["T"] / c["fps"], body_cm=err.mean() * 100 if len(err) else np.nan,
-                body_p_cm=err_p.mean() * 100 if len(err_p) else np.nan, force_pct=force, **res), env
+                body_p_cm=err_p.mean() * 100 if len(err_p) else np.nan, force_pct=force, torque_nm=torque, **res), env
 
 
 def main():
