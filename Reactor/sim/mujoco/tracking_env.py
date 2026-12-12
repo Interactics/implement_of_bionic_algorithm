@@ -4,6 +4,8 @@ Action (35): 29 absolute joint PD setpoints (q_stand + 0.5 a) + root wrench (f, 
 Observation: eq. 20 (root height, projected gravity, root lin/ang vel, q, qdot, a_{t-1}, a_{t-2}, psi) + targets
 g_{t+1}, g_{t+10} (14 body frames: position + 6D rotation, in the robot's heading frame).
 Reward: core/reward.py (Tab. 1). Start: RSI from the S1b IK poses (ADR 0007 deviation), psi = 1.
+ADR 0011 (shared with the Isaac Lab env): actions clipped, observations cleaned and clipped, non-finite or runaway
+velocities end the episode as a failure.
 """
 import mujoco
 import numpy as np
@@ -14,7 +16,7 @@ from rsl_rl.env import VecEnv
 from Reactor.core import reference as ref
 from Reactor.core import reward as rw
 from Reactor.core.motion import WS
-from Reactor.robots.g1.config import PAIRS
+from Reactor.robots.g1.config import FEET, PAIRS
 from Reactor.sim.mujoco import ik
 from Reactor.sim.mujoco.g1 import body_ids, build_reference, load
 from Reactor.sim.mujoco.show_reference import clip_name
@@ -24,10 +26,21 @@ F_SCALE, T_SCALE = 0.5 * 33.3 * 9.81, 50.0      # wrench action 1 -> half body w
 TERM_POS, TERM_ORI = 0.5, 1.0                   # torso error that ends an episode [m, rad]
 LOOKAHEAD = (1, 10)                             # target frames given to the policy, in control steps
 TORSO = 1                                       # PAIRS index of torso_link
+ACT_CLIP = 10.0, 6.0                            # ADR 0011: |joint action|, |wrench action| (bounds above every value seen)
+OBS_CLIP = 100.0                                # ADR 0011: |observation entry| (NaN -> 0 first)
+RUNAWAY = 100.0, 20.0, 50.0                     # ADR 0011: fail above |qd| [rad/s], |root v| [m/s], |root w| [rad/s]
 
 
 def deadband(a, d=DEADBAND):
     return np.sign(a) * np.maximum(0.0, np.abs(a) - d)
+
+
+def runaway(qpos, qvel):
+    """ADR 0011: True if the free-joint state is non-finite or moves faster than any real G1 motion (blow-up)."""
+    if not (np.isfinite(qpos).all() and np.isfinite(qvel).all()):
+        return True
+    return bool(np.abs(qvel[6:]).max() > RUNAWAY[0] or np.linalg.norm(qvel[:3]) > RUNAWAY[1]
+                or np.linalg.norm(qvel[3:6]) > RUNAWAY[2])
 
 
 class G1TrackingEnv(VecEnv):
@@ -47,7 +60,7 @@ class G1TrackingEnv(VecEnv):
 
         self.clips = []                          # per clip: reference g, IK poses/velocities, fps
         for clip in clips:
-            m, cal, g, z_nom, _ = build_reference(clip, self.model, self.datas[0])
+            m, cal, g, z_nom, xt = build_reference(clip, self.model, self.datas[0])
             ik = WS / f"Reactor/outputs/s1b_ik/{clip_name(clip)}/ik.npz"
             if not ik.exists():
                 raise FileNotFoundError(f"{ik} missing: run `-m Reactor.sim.mujoco.kinematic_baseline {clip}` first")
@@ -56,7 +69,8 @@ class G1TrackingEnv(VecEnv):
             for t in range(len(Q) - 1):
                 mujoco.mj_differentiatePos(self.model, Qd[t], 1.0 / m["fps"], Q[t], Q[t + 1])
             Qd[-1] = Qd[-2]
-            self.clips.append(dict(g=g, Q=Q, Qd=Qd, fps=m["fps"], T=len(Q), name=clip_name(clip), m=m, c=cal, z_nom=z_nom))
+            self.clips.append(dict(g=g, Q=Q, Qd=Qd, fps=m["fps"], T=len(Q), name=clip_name(clip), m=m, c=cal, z_nom=z_nom,
+                                   h_feet=xt[FEET, 2]))
         self.p = ref.zero_params(len(PAIRS))
         self.record = False                      # S3: collect (clip, frame, sim frames) pairs D for the upper level
         self.D = []
@@ -81,9 +95,10 @@ class G1TrackingEnv(VecEnv):
 
     # --- upper level (S3) ------------------------------------------------------------------------------------
     def set_params(self, p):
-        """New retargeting parameters p -> rebuild the reference g of every clip (eqs. 10-13)."""
+        """New retargeting parameters p -> rebuild z_nom(p) (ADR 0011) and the reference g of every clip (eqs. 10-13)."""
         self.p = p
         for c in self.clips:
+            c["z_nom"] = ref.vertical(c["m"], c["c"], FEET, c["h_feet"], p)
             c["g"] = ref.reference(c["m"], c["c"], p, c["z_nom"])
 
     def refresh_ik(self):
@@ -138,18 +153,21 @@ class G1TrackingEnv(VecEnv):
             obs.append(np.concatenate([
                 [d.qpos[2]], R.T @ [0, 0, -1.0], R.T @ d.qvel[:3], d.qvel[3:6],
                 d.qpos[7:] - self.q_stand, d.qvel[6:], self.a1[i], self.a2[i], [1.0], *tgt]))
-        return TensorDict({"policy": torch.as_tensor(np.array(obs), dtype=torch.float32)}, batch_size=[self.num_envs])
+        obs = np.clip(np.nan_to_num(np.array(obs), nan=0.0, posinf=OBS_CLIP, neginf=-OBS_CLIP), -OBS_CLIP, OBS_CLIP)
+        return TensorDict({"policy": torch.as_tensor(obs, dtype=torch.float32)}, batch_size=[self.num_envs])
 
     def get_observations(self):
         return self.obs
 
     # --- step ------------------------------------------------------------------------------------------------
     def step(self, actions):
-        a = actions.detach().cpu().numpy().astype(np.float64)
+        lim = np.repeat(ACT_CLIP, [self.nj, 6])
+        a = np.clip(actions.detach().cpu().numpy().astype(np.float64), -lim, lim)   # ADR 0011
         N, B = self.num_envs, len(self.bodies)
         wrench = deadband(a[:, self.nj:]) * np.repeat([F_SCALE, T_SCALE], 3)   # world-frame force, torque
         sx, sR = np.zeros((N, B, 3)), np.zeros((N, B, 3, 3))
         sv, sw, tau, qdd = np.zeros((N, 3)), np.zeros((N, 3)), np.zeros((N, self.nj)), np.zeros((N, self.nj))
+        bad = np.zeros(N, bool)
         gx, gR, gv, gw = np.zeros((N, B, 3)), np.zeros((N, B, 3, 3)), np.zeros((N, 3)), np.zeros((N, 3))
         self.episode_length_buf += 1
         for i, d in enumerate(self.datas):
@@ -157,6 +175,7 @@ class G1TrackingEnv(VecEnv):
             d.xfrc_applied[self.pelvis] = wrench[i]
             for _ in range(self.nsub):
                 mujoco.mj_step(self.model, d)
+            bad[i] = runaway(d.qpos, d.qvel)
             sx[i], sR[i] = d.xpos[self.bodies], d.xmat[self.bodies].reshape(-1, 3, 3)
             sv[i], sw[i] = d.qvel[:3], sR[i, 0] @ d.qvel[3:6]
             tau[i], qdd[i] = d.actuator_force, (d.qvel[6:] - self.qvel_prev[i]) / DT
@@ -174,7 +193,7 @@ class G1TrackingEnv(VecEnv):
 
         err_pos = np.linalg.norm(gx - sx, axis=-1)
         torso_ori = np.sqrt(rw.geodesic_sq(T_(sR[:, TORSO]), T_(gR[:, TORSO])).numpy())
-        failed = (err_pos[:, TORSO] > TERM_POS) | (torso_ori > TERM_ORI) | ~np.isfinite(sx).all((1, 2))
+        failed = (err_pos[:, TORSO] > TERM_POS) | (torso_ori > TERM_ORI) | ~np.isfinite(sx).all((1, 2)) | bad
         ended = np.array([self._frame(i, self.episode_length_buf[i].item() + 1) >= self.clips[self.clip_id[i]]["T"] - 1
                           for i in range(N)]) | (self.episode_length_buf.numpy() >= self.max_episode_length)
         time_outs = ended & ~failed
@@ -184,9 +203,11 @@ class G1TrackingEnv(VecEnv):
             for i in np.flatnonzero(~failed):
                 self.D.append((self.clip_id[i], self._frame(i, self.episode_length_buf[i].item()), sx[i], sR[i]))
 
-        log = {f"/reward/{k}": v.mean() for k, v in terms.items() if k != "survival"}  # survival is constant
-        log |= {"/track/body_err_cm": err_pos.mean() * 100, "/track/wrench_frac": np.abs(wrench[:, :3]).sum(1).mean() / (33.3 * 9.81),
-                "/track/fail_rate": failed.mean()}
+        ok = ~bad                                # ADR 0011: blown-up envs are counted, not averaged in
+        log = {f"/reward/{k}": v[torch.as_tensor(ok)].mean() for k, v in terms.items() if k != "survival"}
+        log |= {"/track/body_err_cm": err_pos[ok].mean() * 100,
+                "/track/wrench_frac": np.abs(wrench[ok, :3]).sum(1).mean() / (33.3 * 9.81),
+                "/track/fail_rate": failed.mean(), "/track/blowups": float(bad.sum())}
         self.a2, self.a1 = self.a1, a.copy()
         ids = np.flatnonzero(done)
         if len(ids):

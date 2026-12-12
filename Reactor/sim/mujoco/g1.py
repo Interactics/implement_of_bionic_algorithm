@@ -38,6 +38,7 @@ def build_reference(clip, model, data, p=None):
     xs, Rs = nominal(m["J"])
     xt, Rt = nominal_frames(model, data)
     c = ref.calibrate(xs, Rs, np.array([j for j, _ in PAIRS]), xt, Rt)
-    z_nom = ref.vertical(m, c, FEET, xt[FEET, 2])
-    g = ref.reference(m, c, ref.zero_params(len(PAIRS)) if p is None else p, z_nom)
+    p = ref.zero_params(len(PAIRS)) if p is None else p
+    z_nom = ref.vertical(m, c, FEET, xt[FEET, 2], p)         # ADR 0011: z_nom follows p
+    g = ref.reference(m, c, p, z_nom)
     return m, c, g, z_nom, xt

@@ -10,6 +10,9 @@ Everything inside the env is kept in **MuJoCo joint order and MuJoCo frames** (q
 into rotation matrices here), so a policy trained here runs unchanged in sim/mujoco/eval_tracking.py (sim-to-sim check).
 S3 hooks (record, take_batch, set_params, refresh_ik, clips[k]["c"], p) match the MuJoCo env, so train.py's ttsa()
 callback works for both backends.
+ADR 0011: actions clipped (ACT_CLIP), observations cleaned and clipped (OBS_CLIP), and an env whose state is non-finite
+or runs away (RUNAWAY) fails at once, so an MJWarp blow-up never reaches the observation normalizer; set_params also
+recomputes z_nom(p).
 
 Untested on the Mac (no Isaac Lab here); first run on the workstation: check_asset.py, then a 16-env smoke test.
 """
@@ -33,8 +36,8 @@ from Reactor.sim.isaaclab.assets import g1_cfg, mujoco_joint_table
 from Reactor.sim.mujoco import ik
 from Reactor.sim.mujoco.g1 import build_reference, load
 from Reactor.sim.mujoco.show_reference import clip_name
-from Reactor.sim.mujoco.tracking_env import (DEADBAND, DT, F_SCALE, JOINT_SCALE, LOOKAHEAD, T_SCALE, TERM_ORI,
-                                             TERM_POS, TORSO)
+from Reactor.sim.mujoco.tracking_env import (ACT_CLIP, DEADBAND, DT, F_SCALE, JOINT_SCALE, LOOKAHEAD, OBS_CLIP,
+                                             RUNAWAY, T_SCALE, TERM_ORI, TERM_POS, TORSO)
 
 NJ = 29
 OBS_DIM = 1 + 3 + 3 + 3 + NJ + NJ + 2 * (NJ + 6) + 1 + len(LOOKAHEAD) * len(PAIRS) * (3 + 6)   # 391
@@ -142,7 +145,7 @@ class G1TrackingEnv(DirectRLEnv):
             if cfg.grounded_start:                                      # no starts in flight phases (not in the paper)
                 pool = pool[low[:len(pool)] <= cfg.ground_tol] if (low[:len(pool)] <= cfg.ground_tol).any() else pool
             self.clips.append(dict(g=g, Q=Q, fps=m["fps"], T=len(Q), name=clip_name(clip), m=m, c=cal, z_nom=z_nom,
-                                   pool=pool))
+                                   h_feet=xt[FEET, 2], pool=pool))
         K = len(self.clips)
         self.T = torch.tensor([c["T"] for c in self.clips], device=dev)
         self.fps = torch.tensor([c["fps"] for c in self.clips], device=dev, dtype=torch.float32)
@@ -167,6 +170,8 @@ class G1TrackingEnv(DirectRLEnv):
         self.qvel_prev = torch.zeros(N, NJ, device=dev)
         self.actions = torch.zeros_like(self.a1)
         self.wrench = torch.zeros(N, 6, device=dev)
+        self.act_lim = torch.tensor([ACT_CLIP[0]] * NJ + [ACT_CLIP[1]] * 6, device=dev)
+        self.bad = torch.zeros(N, dtype=torch.bool, device=dev)      # blown-up envs this step (ADR 0011)
 
     # --- reference on the GPU (padded to the longest clip) ----------------------------------------------------
     def _pad(self, arrays):
@@ -213,6 +218,7 @@ class G1TrackingEnv(DirectRLEnv):
     def set_params(self, p):
         self.p = p
         for c in self.clips:
+            c["z_nom"] = ref.vertical(c["m"], c["c"], FEET, c["h_feet"], p)      # ADR 0011: lowest foot on the floor
             c["g"] = ref.reference(c["m"], c["c"], p, c["z_nom"])
         self._upload_reference()
 
@@ -239,6 +245,7 @@ class G1TrackingEnv(DirectRLEnv):
 
     # --- DirectRLEnv hooks -------------------------------------------------------------------------------------
     def _pre_physics_step(self, actions):
+        actions = torch.clamp(actions, -self.act_lim, self.act_lim)   # ADR 0011: bounded wrench and a_{t-1}, a_{t-2}
         self.actions = actions.clone()
         q_tgt = (self.q_stand + JOINT_SCALE * actions[:, :NJ]).clamp(self.ctrl_lo, self.ctrl_hi)
         self.robot.actuators.target_command.set_position_index(value=q_tgt[:, self.il2mj])
@@ -265,7 +272,14 @@ class G1TrackingEnv(DirectRLEnv):
         self.err_pos = (self.g_now["x"] - self.sx).norm(dim=-1)
         torso_ori = rw.geodesic_sq(self.sR[:, TORSO], self.g_now["R"][:, TORSO]).sqrt()
         off_track = (self.err_pos[:, TORSO] > TERM_POS) | (torso_ori > TERM_ORI)
-        failed = (off_track & (self._psi() >= 1)) | ~torch.isfinite(self.sx).all(-1).all(-1)
+        # ADR 0011: a non-finite or runaway state (MJWarp blow-up) fails at once, at any psi, and is reset before
+        # _get_observations, so it never reaches the policy's observation normalizer
+        qd, v, w = d.joint_vel.torch, d.root_link_lin_vel_w.torch, d.root_link_ang_vel_w.torch
+        finite = (torch.isfinite(self.sx).all(-1).all(-1) & torch.isfinite(qd).all(-1) & torch.isfinite(v).all(-1)
+                  & torch.isfinite(w).all(-1))
+        self.bad = ~finite | (qd.abs().amax(-1) > RUNAWAY[0]) | (v.norm(dim=-1) > RUNAWAY[1]) | \
+                   (w.norm(dim=-1) > RUNAWAY[2])
+        failed = (off_track & (self._psi() >= 1)) | self.bad
         if self.no_term:
             self.would_fail |= failed
             failed = torch.zeros_like(failed)
@@ -289,10 +303,12 @@ class G1TrackingEnv(DirectRLEnv):
         if self.record:
             ok = ~failed & (psi >= 1)                # paper: segments with psi < 1 are excluded from D
             self.D.append((self.clip_id[ok], self._frame(self.episode_length_buf)[ok], self.sx[ok], self.sR[ok]))
-        self.extras["log"] = {f"/reward/{k}": v.mean() for k, v in terms.items() if k != "survival"} | {
-            "/track/body_err_cm": self.err_pos.mean() * 100,
-            "/track/wrench_frac": self.wrench[:, :3].abs().sum(1).mean() / (33.3 * 9.81),
-            "/track/fail_rate": failed.float().mean()}
+        ok = ~self.bad                               # ADR 0011: blown-up envs are counted, not averaged in
+        self.extras["log"] = {f"/reward/{k}": v[ok].mean() for k, v in terms.items() if k != "survival"} | {
+            "/track/body_err_cm": self.err_pos[ok].mean() * 100,
+            "/track/wrench_frac": self.wrench[ok, :3].abs().sum(1).mean() / (33.3 * 9.81),
+            "/track/fail_rate": failed.float().mean(),
+            "/track/blowups": self.bad.float().sum()}
         self.a2, self.a1, self.qvel_prev = self.a1, a.clone(), self.qvel
         done = failed | self.reset_time_outs
         self.episodes.index_add_(0, self.clip_id[done], torch.ones_like(self.clip_id[done], dtype=torch.float32))
@@ -353,6 +369,7 @@ class G1TrackingEnv(DirectRLEnv):
             x0[:, 2:3], -Rt[:, :, 2], (Rt @ d.root_link_lin_vel_w.torch[..., None])[..., 0],
             d.root_link_ang_vel_b.torch, d.joint_pos.torch[:, self.mj2il] - self.q_stand,
             d.joint_vel.torch[:, self.mj2il], self.a1, self.a2, self._psi()[:, None], *tgt], -1)
+        obs = torch.nan_to_num(obs, nan=0.0, posinf=OBS_CLIP, neginf=-OBS_CLIP).clamp(-OBS_CLIP, OBS_CLIP)  # ADR 0011
         return {"policy": obs}
 
 

@@ -1,6 +1,6 @@
 """S2: train the G1 tracking policy with rsl_rl PPO, p = 0 fixed (ADR 0007). Hyperparameters from paper Tab. 2.
 
-  .venv/bin/python -m Reactor.train --iters 1000 [--envs 32] [--clips 07_01 05_02 ...] [--run name] [--resume model.pt] [--seed N]
+  .venv/bin/python -m Reactor.train --iters 1000 [--envs 32] [--clips 07_01 05_02 ...] [--run name] [--resume model.pt] [--seed N] [--save-every 50]
   S3 (ADR 0008): add --ttsa [--eta 1e-4] [--ik-every 100] to update the retargeting parameters p every iteration.
   Workstation (ADR 0009): --sim isaaclab --envs 4096 --steps 24 [Isaac Lab launcher args, e.g. --device cuda:0].
 
@@ -25,10 +25,10 @@ def clip_path(name):
     return WS / f"dataset/CMU/{CLIP_DIRS[name]}/{name}_poses.npz"
 
 
-def train_cfg(steps):
+def train_cfg(steps, save_every=50):
     mlp = dict(hidden_dims=[512, 512, 512], activation="elu", obs_normalization=True)
     return dict(
-        num_steps_per_env=steps, save_interval=50, obs_groups=dict(actor=["policy"], critic=["policy"]),
+        num_steps_per_env=steps, save_interval=save_every, obs_groups=dict(actor=["policy"], critic=["policy"]),
         actor=dict(class_name="MLPModel", **mlp, distribution_cfg=dict(class_name="GaussianDistribution", init_std=0.2)),
         critic=dict(class_name="MLPModel", **mlp),
         algorithm=dict(class_name="PPO", num_learning_epochs=5, num_mini_batches=4, clip_param=0.2, gamma=0.97,
@@ -37,7 +37,7 @@ def train_cfg(steps):
     )
 
 
-def ttsa(env, eta, ik_every, log_dir, delta=0.5):
+def ttsa(env, eta, ik_every, log_dir, delta=0.5, save_every=50):
     """rsl_rl iteration callback: eqs. 3, 6, 7 -> p <- P(p - eta d~_p L), then rebuild g (and the IK starts)."""
     env.record = True
 
@@ -57,19 +57,21 @@ def ttsa(env, eta, ik_every, log_dir, delta=0.5):
         # tracking bias). ponytail: mean over local frames; G1 nominal body frames are within 16 deg of world,
         # so this removes ~96 % of the world-frame common mode. Exact version: rotate by R_nom before averaging.
         p["pos"] = p["pos"] - p["pos"].mean(0)
-        p = ref.project(p, delta, delta, delta)
-        env.set_params(p)
+        p = ref.project(p, delta, delta, delta, z_min=0.0)   # ADR 0011: p_z >= 0, no foot target under the floor
+        env.set_params(p)                         # also recomputes z_nom(p) for every clip
         if ik_every and (it + 1) % ik_every == 0:
             env.refresh_ik()
         w = runner.logger.writer
         if w is not None:
             w.add_scalar("Upper/loss", L, it)
             w.add_scalar("Upper/p_z_cm", p["z"] * 100, it)
+            w.add_scalar("Upper/z_nom_cm_mean", np.mean([c["z_nom"] for c in env.clips]) * 100, it)
             w.add_scalar("Upper/p_pos_cm_mean", np.linalg.norm(p["pos"], axis=1).mean() * 100, it)
             w.add_scalar("Upper/p_ori_deg_mean", np.degrees(np.linalg.norm(p["ori"], axis=1).mean()), it)
             w.add_scalar("Upper/grad_pos_norm", np.linalg.norm(g["pos"]), it)
-        if it % 50 == 0:                          # same cadence as the model checkpoints -> pair model_N with p_N
+        if it % save_every == 0:                  # same cadence as the model checkpoints -> pair model_N with p_N
             np.savez(f"{log_dir}/p_{it}.npz", **p, loss=L)
+        np.savez(f"{log_dir}/p_latest.npz", **p, loss=L, it=it)   # pairs with the final model (saved off-cadence)
     return callback
 
 
@@ -86,6 +88,7 @@ def main():
     ap.add_argument("--ik-every", type=int, default=100)
     ap.add_argument("--sim", choices=["mujoco", "isaaclab"], default="mujoco")
     ap.add_argument("--grounded-start", action="store_true", help="isaaclab: no episode starts in flight phases")
+    ap.add_argument("--save-every", type=int, default=50, help="checkpoint (and S3 p_N.npz) interval [iterations]")
     ap.add_argument("--seed", type=int, help="seeds python/numpy/torch/warp (Isaac Lab cfg.seed); unset = unseeded")
     ap.add_argument("--init", choices=["rsi", "paper"], default="rsi",
                     help="isaaclab: RSI from IK (ADR 0007) or the paper's learned init with phase psi (ADR 0010)")
@@ -115,11 +118,11 @@ def main():
 def learn(a, env, venv=None, device="cpu"):
     """env: the tracking env (S3 hooks); venv: what rsl_rl steps (the env itself, or Isaac Lab's wrapper)."""
     log_dir = str(WS / "Reactor/outputs/s2_tracking" / a.run)
-    runner = OnPolicyRunner(venv or env, train_cfg(a.steps), log_dir=log_dir, device=device)
+    runner = OnPolicyRunner(venv or env, train_cfg(a.steps, a.save_every), log_dir=log_dir, device=device)
     if a.resume:
         runner.load(a.resume)
     if a.ttsa:
-        runner.iteration_callbacks.append(ttsa(env, a.eta, a.ik_every, log_dir))
+        runner.iteration_callbacks.append(ttsa(env, a.eta, a.ik_every, log_dir, save_every=a.save_every))
     runner.learn(a.iters)
 
 

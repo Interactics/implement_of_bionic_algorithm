@@ -3,7 +3,7 @@
 Simulator-agnostic (numpy). The robot side enters only as arrays: nominal frames of the paired target bodies.
 
   calibrate   eqs. (8)-(9): global scale s and nominal transforms (x_nom, R_nom) from the two nominal poses
-  vertical    per-motion nominal vertical offset z_nom (prior work: lowest foot touches the floor)
+  vertical    per-motion vertical offset z_nom(p): the lowest foot target touches the floor (ADR 0011: for every p)
   reference   eqs. (10)-(13): target frames x_g, R_g, v_g, w_g for every pair b and frame t
   project     eq. (14): Euclidean projection P_P onto the norm balls of the parameters
 
@@ -35,10 +35,14 @@ def _offset(m, c, p):
     return np.einsum("tbij,bj->tbi", m["R"][:, c["src"]], local)
 
 
-def vertical(m, c, feet, h_feet):
-    """z_nom so that the lowest paired foot frame over the whole clip sits at its nominal height h_feet (len(feet),).
-    ponytail: one offset per clip from the min foot height (PHC-style); p_z then learns the rest (Sec. 5)."""
-    z = (_offset(m, c, zero_params(len(c["src"]))) + c["s"] * m["x"][:, c["src"]])[:, feet, 2]
+def vertical(m, c, feet, h_feet, p=None):
+    """z_nom so that the lowest paired foot frame over the whole clip sits at its nominal height h_feet (len(feet),),
+    with the offsets p["pos"], p["ori"] of p (default 0); p["z"] is not used here, eq. (10) adds it on top.
+    ponytail: one offset per clip from the min foot height (PHC-style); p_z then learns the rest (Sec. 5).
+    ADR 0011: recompute it whenever p changes (set_params), so learned p_pos offsets cannot push the feet under the
+    floor; with p_z >= 0 (project(..., z_min=0)) no foot target is ever below its standing height."""
+    p = zero_params(len(c["src"])) if p is None else p
+    z = (_offset(m, c, p) + c["s"] * m["x"][:, c["src"]])[:, feet, 2]
     return float(np.max(np.asarray(h_feet) - z.min(0)))  # no foot below its nominal height, the lowest one on it
 
 
@@ -55,12 +59,14 @@ def reference(m, c, p, z_nom):
     )
 
 
-def project(p, d_pos, d_ori, d_z):
-    """Eq. (14): ||p_pos|| <= d_pos, ||p_ori|| <= d_ori (per pair), |p_z| <= d_z."""
+def project(p, d_pos, d_ori, d_z, z_min=None):
+    """Eq. (14): ||p_pos|| <= d_pos, ||p_ori|| <= d_ori (per pair), |p_z| <= d_z.
+    z_min (ADR 0011): lower bound of p_z in place of -d_z; 0 keeps the lowest foot target on the floor."""
     def ball(a, r):
         n = np.linalg.norm(a, axis=-1, keepdims=True)
         return a * np.minimum(1, r / np.maximum(n, 1e-12))
-    return dict(pos=ball(p["pos"], d_pos), ori=ball(p["ori"], d_ori), z=float(np.clip(p["z"], -d_z, d_z)))
+    z_lo = -d_z if z_min is None else z_min
+    return dict(pos=ball(p["pos"], d_pos), ori=ball(p["ori"], d_ori), z=float(np.clip(p["z"], z_lo, d_z)))
 
 
 if __name__ == "__main__":  # self-check
@@ -94,4 +100,10 @@ if __name__ == "__main__":  # self-check
     assert np.all(gz.min(0) >= xt[feet, 2] - 1e-9) and np.isclose((gz.min(0) - xt[feet, 2]).min(), 0)
     q = project(dict(pos=np.ones((5, 3)), ori=np.full((5, 3), 0.01), z=-1.0), 0.1, 0.2, 0.05)
     assert np.allclose(np.linalg.norm(q["pos"], axis=-1), 0.1) and np.allclose(q["ori"], 0.01) and q["z"] == -0.05
+    assert project(q, 0.1, 0.2, 0.05, z_min=0.0)["z"] == 0.0
+
+    # 5. ADR 0011: z_nom(p) keeps the lowest foot target on its nominal height for any offsets p (p_z = 0)
+    p = dict(pos=rng.normal(size=(5, 3)) * 0.05, ori=rng.normal(size=(5, 3)) * 0.2, z=0.0)
+    gz = reference(m, c, p, vertical(m, c, feet, xt[feet, 2], p))["x"][:, feet, 2]
+    assert np.all(gz.min(0) >= xt[feet, 2] - 1e-9) and np.isclose((gz.min(0) - xt[feet, 2]).min(), 0)
     print(f"reference ok: s = {c['s']:.3f}, eq. 12 max error {err * 100:.2f} cm/s, z_nom = {zn * 100:.1f} cm")

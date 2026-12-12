@@ -45,7 +45,9 @@ def loss(x_g, R_g, x_s, R_s):
 
 
 def gradient(x_m, R_m, z_nom, x_s, R_s, c, p, alpha=0.0):
-    """-> (L, grad dict pos (B,3), ori (B,3), z float) of eqs. 6-7 at p (numpy dicts in and out)."""
+    """-> (L, grad dict pos (B,3), ori (B,3), z float) of eqs. 6-7 at p (numpy dicts in and out).
+    z_nom is the value the batch was collected with and is held constant: since ADR 0011 it depends on p (a min over
+    the clip's frames, non-smooth), and its derivative is left out, like the robot state s (eq. 7)."""
     T = lambda a: torch.as_tensor(np.asarray(a), dtype=torch.float64)
     pt = {k: T(v).clone().requires_grad_(True) for k, v in p.items()}
     x_g, R_g = reference_frames(T(x_m), T(R_m), c, pt, T(z_nom))

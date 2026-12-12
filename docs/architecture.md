@@ -117,7 +117,7 @@ flowchart LR
     C4["C4 Reward (Tab. 1)<br/>core/reward.py"] --> ENV
     ENV -->|"batch D: sim frames s_t"| C5["C5 Upper level TTSA (eqs. 6-7)<br/>core/upper.py + train.py --ttsa"]
     C5 -->|"p (set_params)"| ENV
-    C4 --> ENVI["R5 Tracking env, Isaac Lab 3.0 (GPU, 4096 envs)<br/>sim/isaaclab/g1_tracking_env.py<br/>--init rsi | paper (psi, ADR 0010)"]
+    C4 --> ENVI["R5 Tracking env, Isaac Lab 3.0 (GPU, 4096 envs)<br/>sim/isaaclab/g1_tracking_env.py<br/>--init rsi | paper (psi, ADR 0010)<br/>clips + blow-up reset (ADR 0011)"]
     C2 -->|g_t| ENVI
     C5 -->|"p (set_params)"| ENVI
     ENVI -->|"batch D (psi = 1)"| C5
@@ -135,16 +135,16 @@ flowchart LR
 | Block | Implemented in | Input | Output | Status |
 |---|---|---|---|---|
 | C1 Source motion | `Reactor/core/motion.py` | clip `.npz` | body frames + velocities (T,22,·) | done (approx. skeleton, ADR 0002) |
-| C2 Reference mapping | `Reactor/core/reference.py` | C1, nominal frames, p | $g_t$ (T,14,·), $s$, $z_\text{nom}$ | done (S1a) |
+| C2 Reference mapping | `Reactor/core/reference.py` | C1, nominal frames, p | $g_t$ (T,14,·), $s$, $z_\text{nom}(p)$ (lowest foot target on the floor for any p, ADR 0011) | done (S1a) |
 | C3 Metrics | `Reactor/core/metrics.py` | per-frame depths, foot xy/gap, contact | Tab. 3 numbers | done (S1b) |
 | R3 IK baseline | `Reactor/sim/mujoco/ik.py`, `kinematic_baseline.py` | $g_t$, R1 | `Reactor/outputs/s1b_ik/<clip>/` (ik.npz, overlay.gif, robot.gif) | done (S1b) |
 | C4 Reward | `Reactor/core/reward.py` | sim and reference frames, torques, actions, wrench (torch, batched) | Tab. 1 terms | done (S2) |
 | S4 Evaluation | `Reactor/sim/mujoco/s4_compare.py`, `eval_tracking.py` (MuJoCo replay); `Reactor/sim/mujoco/s4_isaac.py` (Isaac rollouts from `play.py --full --log`) | checkpoints (+ `p.npz`), IK npz / Isaac rollout npz | `Reactor/outputs/s4/<name>/{table.md, results.csv, s4.png}` | done (Isaac table 2026-12-11) |
-| R5 Tracking env (Isaac Lab) | `Reactor/sim/isaaclab/{assets,g1_tracking_env,check_port,check_asset,convert_usd}.py`, `train.py --sim isaaclab [--init paper] [--grounded-start] [--seed N]` | same as R4, G1 from `g1.xml` (USD converted once by `convert_usd.py`) | same as R4 (checkpoints interchangeable) | done on the workstation: `is_s2_paper` / `is_s3_paper`, 20000 it (ADR 0009, 0010); seeds 2–5 running |
+| R5 Tracking env (Isaac Lab) | `Reactor/sim/isaaclab/{assets,g1_tracking_env,check_port,check_asset,convert_usd}.py`, `train.py --sim isaaclab [--init paper] [--grounded-start] [--seed N] [--save-every N]` | same as R4, G1 from `g1.xml` (USD converted once by `convert_usd.py`) | same as R4 (checkpoints interchangeable); `/track/blowups` | done on the workstation (ADR 0009, 0010): seed study `is_{s2,s3}_paper_seed1–5` evaluated; ADR 0011 fixes (action/obs clip, fail on non-finite or runaway velocities, $z_\text{nom}(p)$) → retraining `is_{s2,s3}_fix_seed1–5` running since 2026-12-12 |
 | R6 Isaac replay | `Reactor/sim/isaaclab/play.py` | checkpoint (+ `p_*.npz`), clip, start frame | MP4 (Newton GL, headless), optional source human, per-step wrench/ψ/height log `.npz` | done |
 | R7 Progress videos | `Reactor/sim/mujoco/ckpt_videos.py` | run folder (checkpoints every N it) | `videos/<it>/<clip>.mp4`, `videos/metrics.csv` (MuJoCo replay), `--isaac` → R6 | done |
 | R8 Source / reference videos | `Reactor/sim/mujoco/render_reference.py`, `Reactor/sim/isaaclab/show_amass.py` | C1, C2, IK npz | `outputs/s1a_reference/<clip>/{reference,source_isaac}.mp4` | done |
-| C5 Upper level | `Reactor/core/upper.py`, `Reactor/train.py --ttsa` | batch $\mathcal D$ (source frames, sim frames), $p$ | new $p$, `p_<it>.npz`, `Upper/*` logs | done (S3 v2) |
-| R4 Tracking env | `Reactor/sim/mujoco/tracking_env.py`, `Reactor/train.py`, `eval_tracking.py` | $g_t$, IK start states, C4 | policy checkpoints, `Reactor/outputs/s2_tracking/<run>/` | done (S2, 07_01) |
+| C5 Upper level | `Reactor/core/upper.py`, `Reactor/train.py --ttsa` | batch $\mathcal D$ (source frames, sim frames), $p$ | new $p$ ($p_z \ge 0$ since ADR 0011), `p_<it>.npz`, `p_latest.npz`, `Upper/*` logs | done (S3 v2) |
+| R4 Tracking env | `Reactor/sim/mujoco/tracking_env.py`, `Reactor/train.py`, `eval_tracking.py` | $g_t$, IK start states, C4 | policy checkpoints, `Reactor/outputs/s2_tracking/<run>/` | done (S2, 07_01); holds the ADR 0011 constants `ACT_CLIP`, `OBS_CLIP`, `RUNAWAY` shared with R5 |
 | R1 Robot model | `Reactor/robots/g1/` | — | MJCF + 35 meshes, pairs, T-pose | done |
 | R2 MuJoCo backend | `Reactor/sim/mujoco/` | R1, C2 | nominal frames, renders | spawn + reference render |
