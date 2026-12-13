@@ -74,6 +74,60 @@ Launcher `Reactor/outputs/logs/fix/slot.sh`, logs `Reactor/outputs/logs/fix/<s2|
 5 runs in parallel: 2.9 s/it (S2), 3.1 s/it (S3), GPU 97 %, 16.0 GB → ≈ 16–17 h per batch: first batch ≈ Sun 13:30,
 second ≈ Mon 06:30 local (into the weekday, when the GPU is shared).
 
+**Changed at 21:00 (user: "그러면 그냥 2개만 하고 피드백을 보는게 낫지 않니"):** pilot first. Stopped `fix_c`, `fix_d`,
+`fix_e` (S2 seeds 3, 5 and S3 seed 4 at it ≈ 170–190; their partial run folders are kept, to be deleted or renamed
+before a relaunch). Left running: S2 seed 1 (`fix_a`) and S3 seed 2 (`fix_b`) at 1.19 s/it each (GPU 97 %, 6.5 GB),
+so the same total throughput as five at once (≈ 1.7 it/s), done ≈ Sun 03:40 local; S4 on both right after. The two
+slots then go on with S3 seed 1 and S2 seed 2 unless the pilot shows a problem.
+
 ## Next
 S4 as in the seed study (`model_19999` + `p_latest.npz` for S3, 3 rollouts per seed and clip), compare with the old
 table, and count the normalizer dims with std > 10 in the new checkpoints (should be 0 everywhere).
+
+## Pilot result (Sun 2026-12-13 ≈ 04:20 local)
+Both pilot runs reached 20000 it (S2 03:25, S3 ≈ 03:55). S4 as in the seed study: `Reactor/outputs/logs/fix/eval.sh`
+(`model_19999`, S3 with `p_latest.npz`), 3 rollouts per clip, `s4_isaac.py` → `Reactor/outputs/s4_fix/table_rep{1,2,3}/`.
+Per run: mean over rollouts, then clips. "old" = the same seed from the seed study (old code).
+
+| Metric | S2 seed 1 new | S2 seed 1 old | S3 seed 2 new | S3 seed 2 old | old 5-seed mean S2 / S3 |
+|---|---|---|---|---|---|
+| Survived [%] | 99.7 | 99.7 | **99.7** | 84.9 | 96.7 / 84.9 |
+| Body error vs $g(0)$ [cm] | 8.3 | 8.1 | **8.2** | 11.8 | 8.8 / 11.4 |
+| Root force [% bw] | 0.99 | 0.59 | **0.48** | 3.34 | 0.94 / 2.38 |
+| Root torque [Nm] | 8.6 | 9.2 | **8.4** | 16.4 | 10.1 / 16.9 |
+| Foot sliding [cm/s] | 15.7 | 11.8 | **11.9** | 18.8 | 14.8 / 18.6 |
+| Floating [cm] | 0.73 | 0.35 | 0.36 | 0.71 | 0.62 / 0.71 |
+| Ground pen. [% time] | 1.02 | 0.49 | 0.63 | 1.48 | 0.51 / 1.14 |
+| Self pen. [% time] | 1.6 | 2.3 | 4.5 | 14.1 | 2.7 / 7.1 |
+
+Per clip body error new S2 / new S3 (old S3 seed 2): 07_01 8.0 / 8.2 (10.4), 02_01 8.7 / 8.4 (9.9), 05_02 7.4 / 7.7
+(9.0), 05_06 9.5 / 9.1 (17.5), 60_01 7.9 / 7.8 (12.1). **05_06 finished 3/3 for both** (old S3 seed 2: 0/3).
+
+Training: obs-normalizer dims with std > 10 at it 19999: 0 / 0 (max 2.6); value loss max 0.79 / 0.87 (old S3 seed 2:
+5e6). Blow-up resets ≈ 39.6k (S2) / 12.6k (S3) envs over 20000 it (≈ 2 / 0.6 per iteration of 98k env-steps).
+LR at its 1e-5 floor 93 % of iterations in both (unchanged). S3: $p_z$ held at 0 the whole run, $z_\text{nom}$ mean
+3.7 → 4.9 cm, $p_\text{pos}$ mean shift 4.2 cm, upper loss 29 → 1.6.
+
+**Reading:** S2 seed 1 hardly changed (its old run had only 1 corrupted dim, from it 12950). S3 changed a lot: with a
+clean normalizer and feet on the floor it now matches S2 on fidelity and beats the old S3 on every metric, so most of
+the S2 > S3 gap of the seed study came from the training bugs, not from TTSA itself. One seed each, so no S2 vs S3
+claim yet. The S3 self-penetration (4.5 %) is still above S2 (1.6 %); self-collision is off in the Isaac asset.
+Slots `fix_a` / `fix_b` went on with S3 seed 1 and S2 seed 2 (started ≈ 03:25 / 03:55, ≈ 7 h each).
+
+## Second batch (S3 seed 1, S2 seed 2) and +10000 it (Sun 2026-12-13)
+S4 like the pilot (3 rollouts per clip). All 4 fixed runs finish every clip in every rollout (survived 99.7 %, the
+missing 0.3 % is the last frames). Body error vs $g(0)$: S2 seeds 1, 2 = 8.30, 8.28 cm; S3 seeds 1, 2 = 8.44, 8.24 cm
+(old code: S2 8.12, 8.35; S3 10.69, 11.78). Root force % bw: S2 0.99, 0.44; S3 1.42, 0.48. Sliding cm/s: S2 15.7,
+12.4; S3 14.3, 11.9. Self pen. % time: S2 1.6, 5.0; S3 1.0, 4.5. With two seeds per method S2 and S3 are equal within
+the spread; the old 2-seed S3 numbers were 11.2 cm and 86 % survived.
+
+User chose to continue training ("1번 해보자"): the pilots had not levelled off at 20000 it (last 5000 it: S2 reward
+82 → 93, body error 9.5 → 9.0 cm; S3 94 → 97, 8.9 → 8.2 cm). `train.py --params p.npz` (new) restores the S3 upper
+level's p on resume; `Reactor/outputs/logs/fix/resume.sh <s2|s3> <seed>` runs +10000 it from `model_19999` into
+`is_<kind>_fix_seed<N>_30k` (tmux `res_s2`, `res_s3`, 1.13 / 1.19 s/it, started 12:28, done ≈ 15:45 local).
+
+## Disk cleanup (Sun 2026-12-13 14:40, user: "ws 안에 만들어놓은 이제는 필요없는 중간 결과들 지워버려")
+Deleted in `Reactor/outputs/s2_tracking/`: every checkpoint not at a multiple of 1000 it and not the last one, in all
+finished runs (4595 files, 81 GB); kept `model_0, 1000, …, 19000` + the final model, all `p_*.npz`, TensorBoard events
+and videos. Deleted whole: the stopped partial runs `is_s2_fix_seed3/5`, `is_s3_fix_seed4`, the smoke runs
+`is_smoke*`. Not touched: the running `*_30k` runs, logs, S4 outputs. `s2_tracking` 83 → 7.1 GB; disk free 94 → 170 GB.

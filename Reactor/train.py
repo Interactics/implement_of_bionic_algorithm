@@ -1,6 +1,6 @@
 """S2: train the G1 tracking policy with rsl_rl PPO, p = 0 fixed (ADR 0007). Hyperparameters from paper Tab. 2.
 
-  .venv/bin/python -m Reactor.train --iters 1000 [--envs 32] [--clips 07_01 05_02 ...] [--run name] [--resume model.pt] [--seed N] [--save-every 50]
+  .venv/bin/python -m Reactor.train --iters 1000 [--envs 32] [--clips 07_01 05_02 ...] [--run name] [--resume model.pt [--params p_latest.npz]] [--seed N] [--save-every 50]
   S3 (ADR 0008): add --ttsa [--eta 1e-4] [--ik-every 100] to update the retargeting parameters p every iteration.
   Workstation (ADR 0009): --sim isaaclab --envs 4096 --steps 24 [Isaac Lab launcher args, e.g. --device cuda:0].
 
@@ -83,6 +83,7 @@ def main():
     ap.add_argument("--clips", nargs="+", default=["07_01"])
     ap.add_argument("--run", default=time.strftime("%Y%m%d-%H%M%S"))
     ap.add_argument("--resume")
+    ap.add_argument("--params", help="S3 resume: start the upper level from this p (e.g. <run>/p_latest.npz), not p = 0")
     ap.add_argument("--ttsa", action="store_true")
     ap.add_argument("--eta", type=float, default=1e-4)
     ap.add_argument("--ik-every", type=int, default=100)
@@ -121,6 +122,9 @@ def learn(a, env, venv=None, device="cpu"):
     runner = OnPolicyRunner(venv or env, train_cfg(a.steps, a.save_every), log_dir=log_dir, device=device)
     if a.resume:
         runner.load(a.resume)
+    if a.params:                                  # continue S3 with the p the checkpoint was trained with
+        z = np.load(a.params)
+        env.set_params(dict(pos=z["pos"], ori=z["ori"], z=float(z["z"])))
     if a.ttsa:
         runner.iteration_callbacks.append(ttsa(env, a.eta, a.ik_every, log_dir, save_every=a.save_every))
     runner.learn(a.iters)
