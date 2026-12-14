@@ -1,0 +1,1 @@
+Source: https://github.com/google-deepmind/mujoco_menagerie/tree/526cc497b73413ecd990200b926be9357c6e6b26/unitree_g1 (2026-12-03). Copied g1.xml, scene.xml and the meshes g1.xml uses; hands/mjx variants left out.

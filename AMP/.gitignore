@@ -1,0 +1,2 @@
+# The root .gitignore ignores every "data/" folder (licensed AMASS data). AMP/data/ holds code and a hash manifest only.
+!data/

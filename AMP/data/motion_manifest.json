@@ -1,0 +1,12 @@
+{
+ "02_01": {
+  "copied": "2026-12-14 21:05:24",
+  "sha256": "6459d79b2c949177363aa7c3a1f460e9a1463ef63466b5c2e4a5b5df746096cb",
+  "source": "Reactor/outputs/s1b_ik/02_01/ik.npz"
+ },
+ "07_01": {
+  "copied": "2026-12-14 21:05:24",
+  "sha256": "093761fa5b9a53f2d8d35a57d0cfe43065b861dc1006863acdd564538794f400",
+  "source": "Reactor/outputs/s1b_ik/07_01/ik.npz"
+ }
+}
