@@ -131,3 +131,40 @@ Deleted in `Reactor/outputs/s2_tracking/`: every checkpoint not at a multiple of
 finished runs (4595 files, 81 GB); kept `model_0, 1000, …, 19000` + the final model, all `p_*.npz`, TensorBoard events
 and videos. Deleted whole: the stopped partial runs `is_s2_fix_seed3/5`, `is_s3_fix_seed4`, the smoke runs
 `is_smoke*`. Not touched: the running `*_30k` runs, logs, S4 outputs. `s2_tracking` 83 → 7.1 GB; disk free 94 → 170 GB.
+
+## 20k vs 30k (resumed) — Sun 2026-12-13 ≈ 16:40
+S4 of `model_29999` (S3 with its `p_latest.npz`), 3 rollouts per clip → `Reactor/outputs/s4_fix30k/`. No falls.
+
+| Metric | S2 seed 1: 20k → 30k | S3 seed 2: 20k → 30k |
+|---|---|---|
+| Body error vs $g(0)$ [cm] | 8.30 → 8.30 | 8.24 → 8.05 |
+| Root force [% bw] | 0.99 → 0.61 | 0.48 → 0.63 |
+| Root torque [Nm] | 8.6 → 8.5 | 8.4 → 7.4 |
+| Foot sliding [cm/s] | 15.7 → 13.8 | 11.9 → 12.5 |
+| Ground pen. [% time] | 1.02 → 0.66 | 0.63 → 0.70 |
+| Self pen. [% time] | 1.6 → 0.7 | 4.5 → 0.7 |
+
+Per clip, S2 moved effort from walks to dances (07_01 8.0 → 9.1, 02_01 8.7 → 10.6, 05_06 9.5 → 7.1, 60_01 7.9 → 7.1 cm),
+which fits the reset of the adaptive clip sampler on resume (uniform again, so more dance practice). S3 changed by
+≤ 0.4 cm per clip (rollout spread 0.1–0.3 cm). **Reading:** fidelity has plateaued at ≈ 8.0–8.3 cm; the extra 10k it
+mainly lowered penetration and wrench. The 40k from-scratch runs (`is_{s2,s3}_fix_seed{1,2}_40k`, started 15:51,
+≈ Mon 05:00) check this without the resume artefact.
+
+## 40k from scratch — Mon 2026-12-14 ≈ 05:00
+`is_s2_fix_seed1_40k`, `is_s3_fix_seed2_40k` (same setup as the pilots, `--iters 40000 --save-every 500`, started Sun
+15:51, ≈ 1.14 / 1.22 s/it) both finished. S4 of `model_39999` (S3 with its `p_latest.npz`), 3 rollouts per clip
+(`Reactor/outputs/logs/fix/eval40k.sh` → `Reactor/outputs/s4_fix40k/`). No falls, every clip 3/3.
+
+| Metric | S2 seed 1: 20k → 30k res. → 40k | S3 seed 2: 20k → 30k res. → 40k | IK |
+|---|---|---|---|
+| Body error vs $g(0)$ [cm] | 8.30 → 8.30 → **7.38** | 8.24 → 8.05 → **7.66** | 4.56 |
+| Root force [% bw] | 0.99 → 0.61 → 0.24 | 0.48 → 0.63 → 0.25 | 0 |
+| Root torque [Nm] | 8.6 → 8.5 → 6.3 | 8.4 → 7.4 → 5.8 | 0 |
+| Foot sliding [cm/s] | 15.7 → 13.8 → 11.6 | 11.9 → 12.5 → 11.1 | 12.2 |
+| Floating [cm] | 0.73 → 0.49 → 0.40 | 0.36 → 0.36 → 0.55 | 2.31 |
+| Ground pen. [% time] | 1.02 → 0.66 → 0.66 | 0.63 → 0.70 → 0.42 | 5.2 |
+| Self pen. [% time] | 1.6 → 0.7 → 2.5 | 4.5 → 0.7 → 1.9 | 10.4 |
+
+**Reading:** the 30k "plateau" was mostly the resume artefact (sampler reset); one 40k schedule from scratch lowers
+body error by ≈ 0.4–0.9 cm and halves the helper wrench, and both policies now slide less than the IK reference.
+S2 vs S3 is still within seed spread (1 seed each). Dashboard gets a "fixed · 40k scratch" column (`new40`).

@@ -2,7 +2,11 @@
 
 Newest first. Details in `docs/devlog/`, design decisions in `docs/adr/`.
 
+## 2026-12-14
+- **40k from scratch (S2 seed 1, S3 seed 2, S4 × 3 rollouts):** best so far: body error S2 7.38, S3 7.66 cm (20k: 8.30 / 8.24, 30k resumed: 8.30 / 8.05), root force 0.24 / 0.25 % bw, torque 6.3 / 5.8 Nm, sliding 11.6 / 11.1 cm/s (below IK 12.2); self pen. 2.5 / 1.9 %. The 30k plateau was the resume artefact. S2 ≈ S3. → [devlog](docs/devlog/2026-12-12-training-fixes.md)
+
 ## 2026-12-13
+- **20k vs 30k (resumed):** body error flat (S2 8.30 → 8.30, S3 8.24 → 8.05 cm), self-penetration 1.6 → 0.7 / 4.5 → 0.7 %, root force/torque slightly lower; S2 traded walk accuracy for dance accuracy after the sampler reset. Fidelity has plateaued; 40k from scratch running (≈ Mon 05:00). Disk cleanup: intermediate checkpoints thinned to every 1000 it (−81 GB). → [devlog](docs/devlog/2026-12-12-training-fixes.md)
 - **Second batch + longer training:** S3 seed 1 and S2 seed 2 (fixed code) also finish every clip; 2 seeds each: S2 8.30 / 8.28 cm, S3 8.44 / 8.24 cm body error, 99.7 % survived — S2 and S3 now equal within the spread. Pilots still improving at 20000 it → resumed for +10000 it (`train.py --params` restores S3's p; `is_*_fix_seed*_30k`). → [devlog](docs/devlog/2026-12-12-training-fixes.md)
 - **ADR 0011 pilot (S2 seed 1, S3 seed 2, 20000 it, S4 × 3 rollouts):** both runs clean (0 corrupted normalizer dims, value loss < 1; old S3 seed 2 collapsed at it 5700). S3 now matches S2: survived 99.7 vs 84.9 % (old same seed), body error 8.2 vs 11.8 cm, root force 0.5 vs 3.3 % bw, sliding 11.9 vs 18.8 cm/s, 05_06 finished 3/3 (old 0/3). S2 seed 1 unchanged (8.3 cm). Most of the seed study's S2 > S3 gap came from the training bugs. S3 seed 1 + S2 seed 2 running next. → [devlog](docs/devlog/2026-12-12-training-fixes.md)
 
