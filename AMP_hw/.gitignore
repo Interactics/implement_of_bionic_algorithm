@@ -1,0 +1,4 @@
+# authors repo clone (58 MB incl. .git, checkpoints, meshes, mocap): re-create with git clone + checkout, see README
+third_party/AMP_for_hardware/
+outputs/
+__pycache__/

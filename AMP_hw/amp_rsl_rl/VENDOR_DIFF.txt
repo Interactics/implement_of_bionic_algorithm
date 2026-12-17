@@ -1,0 +1,123 @@
+--- upstream/algorithms/amp_discriminator.py
++++ vendored/algorithms/amp_discriminator.py
+@@ -3,7 +3,7 @@
+ import torch.utils.data
+ from torch import autograd
+ 
+-from rsl_rl.utils import utils
++from AMP_hw.amp_rsl_rl.utils import utils
+ 
+ 
+ class AMPDiscriminator(nn.Module):
+--- upstream/algorithms/amp_ppo.py
++++ vendored/algorithms/amp_ppo.py
+@@ -32,9 +32,9 @@
+ import torch.nn as nn
+ import torch.optim as optim
+ 
+-from rsl_rl.modules import ActorCritic
+-from rsl_rl.storage import RolloutStorage
+-from rsl_rl.storage.replay_buffer import ReplayBuffer
++from AMP_hw.amp_rsl_rl.modules import ActorCritic
++from AMP_hw.amp_rsl_rl.storage import RolloutStorage
++from AMP_hw.amp_rsl_rl.storage.replay_buffer import ReplayBuffer
+ 
+ class AMPPPO:
+     actor_critic: ActorCritic
+--- upstream/algorithms/ppo.py
++++ vendored/algorithms/ppo.py
+@@ -32,8 +32,8 @@
+ import torch.nn as nn
+ import torch.optim as optim
+ 
+-from rsl_rl.modules import ActorCritic
+-from rsl_rl.storage import RolloutStorage
++from AMP_hw.amp_rsl_rl.modules import ActorCritic
++from AMP_hw.amp_rsl_rl.storage import RolloutStorage
+ 
+ class PPO:
+     actor_critic: ActorCritic
+--- upstream/datasets/motion_loader.py
++++ vendored/datasets/motion_loader.py
+@@ -7,9 +7,9 @@
+ import numpy as np
+ from pybullet_utils import transformations
+ 
+-from rsl_rl.utils import utils
+-from rsl_rl.datasets import pose3d
+-from rsl_rl.datasets import motion_util
++from AMP_hw.amp_rsl_rl.utils import utils
++from AMP_hw.amp_rsl_rl.datasets import pose3d
++from AMP_hw.amp_rsl_rl.datasets import motion_util
+ 
+ 
+ class AMPLoader:
+--- upstream/datasets/motion_util.py
++++ vendored/datasets/motion_util.py
+@@ -23,7 +23,7 @@
+ 
+ import numpy as np
+ 
+-from rsl_rl.datasets import pose3d
++from AMP_hw.amp_rsl_rl.datasets import pose3d
+ from pybullet_utils import transformations
+ 
+ 
+--- upstream/modules/actor_critic_recurrent.py
++++ vendored/modules/actor_critic_recurrent.py
+@@ -35,7 +35,7 @@
+ from torch.distributions import Normal
+ from torch.nn.modules import rnn
+ from .actor_critic import ActorCritic, get_activation
+-from rsl_rl.utils import unpad_trajectories
++from AMP_hw.amp_rsl_rl.utils import unpad_trajectories
+ 
+ class ActorCriticRecurrent(ActorCritic):
+     is_recurrent = True
+--- upstream/runners/amp_on_policy_runner.py
++++ vendored/runners/amp_on_policy_runner.py
+@@ -37,12 +37,12 @@
+ from torch.utils.tensorboard import SummaryWriter
+ import torch
+ 
+-from rsl_rl.algorithms import AMPPPO, PPO
+-from rsl_rl.modules import ActorCritic, ActorCriticRecurrent
+-from rsl_rl.env import VecEnv
+-from rsl_rl.algorithms.amp_discriminator import AMPDiscriminator
+-from rsl_rl.datasets.motion_loader import AMPLoader
+-from rsl_rl.utils.utils import Normalizer
++from AMP_hw.amp_rsl_rl.algorithms import AMPPPO, PPO
++from AMP_hw.amp_rsl_rl.modules import ActorCritic, ActorCriticRecurrent
++from AMP_hw.amp_rsl_rl.env import VecEnv
++from AMP_hw.amp_rsl_rl.algorithms.amp_discriminator import AMPDiscriminator
++from AMP_hw.amp_rsl_rl.datasets.motion_loader import AMPLoader
++from AMP_hw.amp_rsl_rl.utils.utils import Normalizer
+ 
+ class AMPOnPolicyRunner:
+ 
+--- upstream/runners/on_policy_runner.py
++++ vendored/runners/on_policy_runner.py
+@@ -36,9 +36,9 @@
+ from torch.utils.tensorboard import SummaryWriter
+ import torch
+ 
+-from rsl_rl.algorithms import PPO
+-from rsl_rl.modules import ActorCritic, ActorCriticRecurrent
+-from rsl_rl.env import VecEnv
++from AMP_hw.amp_rsl_rl.algorithms import PPO
++from AMP_hw.amp_rsl_rl.modules import ActorCritic, ActorCriticRecurrent
++from AMP_hw.amp_rsl_rl.env import VecEnv
+ 
+ 
+ class OnPolicyRunner:
+--- upstream/storage/rollout_storage.py
++++ vendored/storage/rollout_storage.py
+@@ -31,7 +31,7 @@
+ import torch
+ import numpy as np
+ 
+-from rsl_rl.utils import split_and_pad_trajectories
++from AMP_hw.amp_rsl_rl.utils import split_and_pad_trajectories
+ 
+ class RolloutStorage:
+     class Transition:

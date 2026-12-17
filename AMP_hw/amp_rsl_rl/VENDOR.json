@@ -1,0 +1,95 @@
+{
+ "url": "https://github.com/escontra/AMP_for_hardware",
+ "commit": "bfb0dbdcf32bdf83a916790bddf193fffc7e79b8",
+ "rule": "rsl_rl. -> AMP_hw.amp_rsl_rl. in import lines",
+ "files": {
+  "__init__.py": {
+   "source": "5c70c5a865ae3a49f5201bfc873678548b69f3b0ddec4d00bcf8bf28bb24f33d",
+   "vendored": "5c70c5a865ae3a49f5201bfc873678548b69f3b0ddec4d00bcf8bf28bb24f33d"
+  },
+  "algorithms/__init__.py": {
+   "source": "3007e4d699d142d35915c76cdd6a9bd23cba768c4901fcb42cc214abc1114a62",
+   "vendored": "3007e4d699d142d35915c76cdd6a9bd23cba768c4901fcb42cc214abc1114a62"
+  },
+  "algorithms/amp_discriminator.py": {
+   "source": "f4a710ea8b99219f455fbea766ff28539abb25ca49b785fa897fccc6b0d74036",
+   "vendored": "004bdeadab7dd4b174ffd0a20eea02b5cbcebf13eba543fc031440166aa28aff"
+  },
+  "algorithms/amp_ppo.py": {
+   "source": "39057d52dd899bfa1116a9f53b18c576222a37f5ec6641e8950a12497d887db1",
+   "vendored": "16b5d26a1583366771c548ba8b017c1b89bd6b737e9e954d9d915611130dacb6"
+  },
+  "algorithms/ppo.py": {
+   "source": "33d531858767e49bbffce8030ac2879a30a00a64caeef0f87502285fa15301cd",
+   "vendored": "5b5e5935b384bd99a073e1c1e11d76b6cf877d70385e84be4707e687e5484ced"
+  },
+  "datasets/__init__.py": {
+   "source": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "vendored": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "datasets/motion_loader.py": {
+   "source": "023d2f99149d23881d88e8053df18274f3edab5096557dae041b3e1bc5b88401",
+   "vendored": "277c25f17ca714ad68b7ea83cb8e82c915cf39332c305a8d84c184996b599b3a"
+  },
+  "datasets/motion_util.py": {
+   "source": "ac61cfc2dc92e2f16f563cb89467a24ae6c3bbbb5c5dfcb09e392b7c8f4f3186",
+   "vendored": "7953ae850d46a2f785079de9c625c5391d9f1b9cae9c79dddfbddb8ff1390854"
+  },
+  "datasets/pose3d.py": {
+   "source": "910e67b3c887df4d8a8c110598ef6b90a580d0f44397ec1a29edd187cf685d3a",
+   "vendored": "910e67b3c887df4d8a8c110598ef6b90a580d0f44397ec1a29edd187cf685d3a"
+  },
+  "env/__init__.py": {
+   "source": "b4c617f8535f521496d62b4b057e6523a6d2f83520e3c0ce3a0c2ee0ef028b5c",
+   "vendored": "b4c617f8535f521496d62b4b057e6523a6d2f83520e3c0ce3a0c2ee0ef028b5c"
+  },
+  "env/vec_env.py": {
+   "source": "6e8f46bec6a4081f4248f010bf5641f71b51cdbaa0282bce76e6ef5580caace7",
+   "vendored": "6e8f46bec6a4081f4248f010bf5641f71b51cdbaa0282bce76e6ef5580caace7"
+  },
+  "modules/__init__.py": {
+   "source": "eed84b0de75791dfb19dd154e375327c2c651b34489e172c2ce84418fe0d3f11",
+   "vendored": "eed84b0de75791dfb19dd154e375327c2c651b34489e172c2ce84418fe0d3f11"
+  },
+  "modules/actor_critic.py": {
+   "source": "a8d3621c6b3092b273c8fc7463d2168e65bb0c993631c4fd8de316df3d2ae84f",
+   "vendored": "a8d3621c6b3092b273c8fc7463d2168e65bb0c993631c4fd8de316df3d2ae84f"
+  },
+  "modules/actor_critic_recurrent.py": {
+   "source": "db5eeb05c963e5ab61829b076a7360ce9441deb0441cca7e08d214623cadce3c",
+   "vendored": "f8b7e1e269295f432c024c1a6264b3d88fed2e47b6b30e4b56b8049cc590f0b0"
+  },
+  "runners/__init__.py": {
+   "source": "b3c07140c8da70e6240a71262ac1549e2c4254360ca5e7da07aa99bfcd34c019",
+   "vendored": "b3c07140c8da70e6240a71262ac1549e2c4254360ca5e7da07aa99bfcd34c019"
+  },
+  "runners/amp_on_policy_runner.py": {
+   "source": "2ecc738f64fb360a1b7df67606a8213a41f06968adff1a90e282e7e0ac820608",
+   "vendored": "4fcde6471b190b00b40358f165a8c90dea71176db715844cced5499ba52b16c3"
+  },
+  "runners/on_policy_runner.py": {
+   "source": "ebd1ab46e374a4ca2655fe154a975ab2587888f8574ac10688d06df2d45d1562",
+   "vendored": "b7293c58a701e77f4a7b22fd101bc308b3809adafc982ee771bd7b7cf89fb02f"
+  },
+  "storage/__init__.py": {
+   "source": "21de5f6f3fe07b2bd6b3b366e2394ff2196d01728c114ded3491e75d4f596724",
+   "vendored": "21de5f6f3fe07b2bd6b3b366e2394ff2196d01728c114ded3491e75d4f596724"
+  },
+  "storage/replay_buffer.py": {
+   "source": "294b7f3643d21700400822093ad271a48e50e5402d13d45d06cada2f2a2d6ea1",
+   "vendored": "294b7f3643d21700400822093ad271a48e50e5402d13d45d06cada2f2a2d6ea1"
+  },
+  "storage/rollout_storage.py": {
+   "source": "b2e50258ad95459141f3c4c73f33935854cca6a685fe7b5ac82def29d9871925",
+   "vendored": "cd51a8d1628965463d4d6550ef70abc89b13c54bef431b16ffe670a0adb8cca6"
+  },
+  "utils/__init__.py": {
+   "source": "6a29eb8996bfc2a2d799282851f6d23fbe446a9e743ad1aeb8031026c101183c",
+   "vendored": "6a29eb8996bfc2a2d799282851f6d23fbe446a9e743ad1aeb8031026c101183c"
+  },
+  "utils/utils.py": {
+   "source": "b4c7657872c600dcfdebc1cb4d3a9ec3f7b83b0c86598914005fa2079aafd096",
+   "vendored": "b4c7657872c600dcfdebc1cb4d3a9ec3f7b83b0c86598914005fa2079aafd096"
+  }
+ }
+}
