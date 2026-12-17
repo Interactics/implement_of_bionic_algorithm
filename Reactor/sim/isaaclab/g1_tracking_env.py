@@ -14,7 +14,8 @@ ADR 0011: actions clipped (ACT_CLIP), observations cleaned and clipped (OBS_CLIP
 or runs away (RUNAWAY) fails at once, so an MJWarp blow-up never reaches the observation normalizer; set_params also
 recomputes z_nom(p).
 
-Untested on the Mac (no Isaac Lab here); first run on the workstation: check_asset.py, then a 16-env smoke test.
+Checks: check_port.py (env math vs the MuJoCo env, no simulator), check_asset.py (names, mass, FK, standing),
+check_dynamics.py (same actions in both simulators; one known difference, torque-saturated joints, see its docstring).
 """
 import mujoco
 import numpy as np
@@ -31,16 +32,16 @@ import isaaclab.sim as sim_utils
 from Reactor.core import reference as ref
 from Reactor.core import reward as rw
 from Reactor.core.motion import WS
-from Reactor.robots.g1.config import FEET, PAIRS, ROOT_HEIGHT, TPOSE
-from Reactor.sim.isaaclab.assets import g1_cfg, mujoco_joint_table
+from Reactor.robots.active import FEET, MASS, PAIRS, ROOT_HEIGHT, ROOT_QUAT, SUFFIX, TPOSE
+from Reactor.sim.isaaclab.assets import mujoco_joint_table, robot_cfg
 from Reactor.sim.mujoco import ik
-from Reactor.sim.mujoco.g1 import build_reference, load
+from Reactor.sim.mujoco.g1 import build_reference, feet_spec, load
 from Reactor.sim.mujoco.show_reference import clip_name
 from Reactor.sim.mujoco.tracking_env import (ACT_CLIP, DEADBAND, DT, F_SCALE, JOINT_SCALE, LOOKAHEAD, OBS_CLIP,
                                              RUNAWAY, T_SCALE, TERM_ORI, TERM_POS, TORSO)
 
-NJ = 29
-OBS_DIM = 1 + 3 + 3 + 3 + NJ + NJ + 2 * (NJ + 6) + 1 + len(LOOKAHEAD) * len(PAIRS) * (3 + 6)   # 391
+NJ = len(mujoco_joint_table()[0])               # 29 (G1), 12 (ANYmal C)
+OBS_DIM = 1 + 3 + 3 + 3 + NJ + NJ + 2 * (NJ + 6) + 1 + len(LOOKAHEAD) * len(PAIRS) * (3 + 6)   # G1: 391
 
 
 @configclass
@@ -48,7 +49,7 @@ class G1TrackingSceneCfg(InteractiveSceneCfg):
     terrain = TerrainImporterCfg(
         prim_path="/World/ground", terrain_type="plane", collision_group=-1,
         physics_material=sim_utils.RigidBodyMaterialCfg(static_friction=1.0, dynamic_friction=1.0, restitution=0.0))
-    robot = g1_cfg()                            # ponytail: no light, training runs headless
+    robot = robot_cfg()                          # ponytail: no light, training runs headless
 
 
 @configclass
@@ -127,15 +128,21 @@ class G1TrackingEnv(DirectRLEnv):
         self.bodies = torch.tensor(bid, device=dev)
         self.q_stand = torch.tensor([q_stand[n] for n in names], device=dev)
         self.q_nom = torch.tensor([TPOSE.get(n, 0.0) for n in names], device=dev)   # paper's nominal config (T-pose)
+        R0 = np.zeros(9)
+        mujoco.mju_quat2Mat(R0, np.array(ROOT_QUAT))
+        self.R0T = torch.tensor(R0.reshape(3, 3).T, device=dev, dtype=torch.float32)  # ADR 0013: heading = yaw of R R0^T
         self.paper = cfg.init == "paper"
         self.n_psi = max(1, round(cfg.psi_time / DT)) if self.paper else 0         # steps with psi < 1
         lo, hi = self.mj_model.actuator_ctrlrange.T
         self.ctrl_lo, self.ctrl_hi = torch.tensor(lo, device=dev).float(), torch.tensor(hi, device=dev).float()
+        jr = self.mj_model.jnt_range[self.mj_model.actuator_trnid[:, 0]]            # ADR 0013: ANYmal ctrl range is wider
+        self.init_lo = torch.maximum(self.ctrl_lo, torch.tensor(jr[:, 0], device=dev).float())
+        self.init_hi = torch.minimum(self.ctrl_hi, torch.tensor(jr[:, 1], device=dev).float())
 
         self.clips = []
         for clip in cfg.clips:
             m, cal, g, z_nom, xt = build_reference(clip, self.mj_model, self.mj_data)
-            f = WS / f"Reactor/outputs/s1b_ik/{clip_name(clip)}/ik.npz"
+            f = WS / f"Reactor/outputs/s1b_ik{SUFFIX}/{clip_name(clip)}/ik.npz"
             if not f.exists():
                 raise FileNotFoundError(f"{f} missing: run `-m Reactor.sim.mujoco.kinematic_baseline {clip}` first")
             Q = np.load(f)["qpos"]
@@ -144,8 +151,9 @@ class G1TrackingEnv(DirectRLEnv):
             pool = np.arange(max(last, 1))
             if cfg.grounded_start:                                      # no starts in flight phases (not in the paper)
                 pool = pool[low[:len(pool)] <= cfg.ground_tol] if (low[:len(pool)] <= cfg.ground_tol).any() else pool
+            h_feet, foot_off = feet_spec(self.mj_model, self.mj_data, xt)
             self.clips.append(dict(g=g, Q=Q, fps=m["fps"], T=len(Q), name=clip_name(clip), m=m, c=cal, z_nom=z_nom,
-                                   h_feet=xt[FEET, 2], pool=pool))
+                                   h_feet=h_feet, foot_off=foot_off, pool=pool))
         K = len(self.clips)
         self.T = torch.tensor([c["T"] for c in self.clips], device=dev)
         self.fps = torch.tensor([c["fps"] for c in self.clips], device=dev, dtype=torch.float32)
@@ -158,6 +166,7 @@ class G1TrackingEnv(DirectRLEnv):
         self._upload_starts()
         self.p = ref.zero_params(len(PAIRS))
         self.record, self.D = False, []
+        self.batch_rng = np.random.default_rng(cfg.seed)             # ADR 0012: S3 batch subsample follows --seed
         self.fails, self.episodes = torch.zeros(K, device=dev), torch.zeros(K, device=dev)
         self.fixed_start = None
         self.no_term = False                     # play.py --keep-going: never terminate, remember the first failure
@@ -218,7 +227,7 @@ class G1TrackingEnv(DirectRLEnv):
     def set_params(self, p):
         self.p = p
         for c in self.clips:
-            c["z_nom"] = ref.vertical(c["m"], c["c"], FEET, c["h_feet"], p)      # ADR 0011: lowest foot on the floor
+            c["z_nom"] = ref.vertical(c["m"], c["c"], FEET, c["h_feet"], p, c.get("foot_off"))   # ADR 0011: lowest foot on the floor
             c["g"] = ref.reference(c["m"], c["c"], p, c["z_nom"])
         self._upload_reference()
 
@@ -235,7 +244,7 @@ class G1TrackingEnv(DirectRLEnv):
             return (np.zeros(0),) * 6
         k, f, x, R = (torch.cat(v).cpu().numpy() for v in zip(*D))
         if len(k) > self.cfg.max_batch:          # ponytail: random subsample; the gradient is a mean, so unbiased
-            sel = np.random.default_rng().choice(len(k), self.cfg.max_batch, replace=False)
+            sel = self.batch_rng.choice(len(k), self.cfg.max_batch, replace=False)
             k, f, x, R = k[sel], f[sel], x[sel], R[sel]
         xm, Rm, zn = np.zeros(x.shape), np.zeros(R.shape), np.zeros(len(k))
         for j, c in enumerate(self.clips):
@@ -268,7 +277,8 @@ class G1TrackingEnv(DirectRLEnv):
         self.sx, self.sR = self._sim_state()
         f = self._frame(self.episode_length_buf)
         k = self.clip_id
-        self.g_now = dict(x=self.gx[k, f], R=self.gR[k, f], v=self.gv[k, f], w=self.gw[k, f])
+        go = (self._psi() >= 1).float()[:, None]     # ADR 0012: reference paused (psi < 1) -> root velocity target 0
+        self.g_now = dict(x=self.gx[k, f], R=self.gR[k, f], v=self.gv[k, f] * go, w=self.gw[k, f] * go)
         self.err_pos = (self.g_now["x"] - self.sx).norm(dim=-1)
         torso_ori = rw.geodesic_sq(self.sR[:, TORSO], self.g_now["R"][:, TORSO]).sqrt()
         off_track = (self.err_pos[:, TORSO] > TERM_POS) | (torso_ori > TERM_ORI)
@@ -306,7 +316,7 @@ class G1TrackingEnv(DirectRLEnv):
         ok = ~self.bad                               # ADR 0011: blown-up envs are counted, not averaged in
         self.extras["log"] = {f"/reward/{k}": v[ok].mean() for k, v in terms.items() if k != "survival"} | {
             "/track/body_err_cm": self.err_pos[ok].mean() * 100,
-            "/track/wrench_frac": self.wrench[ok, :3].abs().sum(1).mean() / (33.3 * 9.81),
+            "/track/wrench_frac": self.wrench[ok, :3].abs().sum(1).mean() / (MASS * 9.81),
             "/track/fail_rate": failed.float().mean(),
             "/track/blowups": self.bad.float().sum()}
         self.a2, self.a1, self.qvel_prev = self.a1, a.clone(), self.qvel
@@ -335,8 +345,8 @@ class G1TrackingEnv(DirectRLEnv):
             root = torch.cat([self.gx[k, f, 0], mat_to_quat_xyzw(self.gR[k, f, 0])], -1)
             root[:, 2] = root[:, 2].clamp(min=ROOT_HEIGHT + 0.01)
             vel = torch.zeros(n, 6, device=self.device)
-            q = (self.q_nom + self.cfg.init_sigma * torch.randn(n, NJ, device=self.device)).clamp(self.ctrl_lo,
-                                                                                                   self.ctrl_hi)
+            q = (self.q_nom + self.cfg.init_sigma * torch.randn(n, NJ, device=self.device)).clamp(self.init_lo,
+                                                                                                   self.init_hi)
             qd = torch.zeros_like(q)
         else:
             root, vel, q, qd = self.s_root[k, f].clone(), self.s_vel[k, f], self.s_q[k, f], self.s_qd[k, f]
@@ -355,7 +365,8 @@ class G1TrackingEnv(DirectRLEnv):
         d = self.robot.data
         x0 = d.root_link_pos_w.torch - self.scene.env_origins
         R = quat_xyzw_to_mat(d.root_link_quat_w.torch)                   # (N,3,3) pelvis
-        yaw = torch.atan2(R[:, 1, 0], R[:, 0, 0])
+        Rh = R @ self.R0T                                                 # identity for the G1 (ROOT_QUAT = 1)
+        yaw = torch.atan2(Rh[:, 1, 0], Rh[:, 0, 0])
         cy, sy, z, o = torch.cos(yaw), torch.sin(yaw), torch.zeros_like(yaw), torch.ones_like(yaw)
         Hz = torch.stack([cy, -sy, z, sy, cy, z, z, z, o], -1).reshape(-1, 3, 3)
         Rt = R.transpose(1, 2)

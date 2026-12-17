@@ -14,7 +14,7 @@ from PIL import Image
 
 from Reactor.core import reference as ref
 from Reactor.core.motion import APPROX_REST, PARENTS, WS, load_clip, nominal, rest_joints
-from Reactor.robots.g1.config import FEET, PAIRS
+from Reactor.robots.active import FEET, PAIRS
 from Reactor.sim.mujoco.g1 import body_ids, load, nominal_frames
 
 PAIR_PARENT = [-1, 0, 0, 2, 3, 0, 5, 6, 1, 8, 9, 1, 11, 12]  # skeleton over the 14 pairs, for drawing only

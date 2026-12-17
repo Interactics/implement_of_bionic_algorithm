@@ -1,0 +1,1 @@
+Source: https://github.com/google-deepmind/mujoco_menagerie/tree/c78175e250ba36b0c131b8886bdce64eb77bb22a/anybotics_anymal_c (2026-12-15). Copied anymal_c.xml, scene.xml and assets/; mjx variants and the preview image left out. ANYmal C stands in for the paper's ANYmal D (no MJCF of D in Menagerie).

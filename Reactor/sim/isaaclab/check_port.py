@@ -51,6 +51,9 @@ class P:  # ProxyArray stand-in
 e = ie.G1TrackingEnv.__new__(ie.G1TrackingEnv)
 e.mj_model, e.mj_data = mac.model, mujoco.MjData(mac.model)
 e.device, e.num_envs = "cpu", N
+e.paper, e.n_psi = False, 0                           # RSI start, psi = 1: the MuJoCo env has no psi phase (ADR 0010)
+e.batch_rng = np.random.default_rng(0)                # ADR 0012
+e.R0T = torch.eye(3)                                   # ADR 0013: G1 nominal root orientation is the identity
 e.clips = [dict(c) for c in mac.clips]
 e.T = torch.tensor([c["T"] for c in e.clips]); e.fps = torch.tensor([c["fps"] for c in e.clips], dtype=torch.float32)
 e.Tmax = int(e.T.max())

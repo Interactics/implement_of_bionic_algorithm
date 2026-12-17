@@ -22,7 +22,9 @@ from Reactor.core.motion import WS
 from Reactor.sim.mujoco.eval_tracking import evaluate, ik_metrics, load_params
 from Reactor.sim.mujoco.g1 import load
 
-COLS = [("survived", "survived [%]"), ("body_cm", "body err [cm]"), ("force_pct", "root force [% weight]"), ("torque_nm", "root torque [Nm]"),
+COLS = [("survived", "survived [%]"), ("body_cm", "body err vs g(0) [cm]"), ("body_p_cm", "body err vs g(p) [cm]"),
+        ("upper_L", "upper loss L"), ("slide_strict_cm_s", "slide, flat-foot contact [cm/s]"),
+        ("float_strict_cm", "float, flat-foot contact [cm]"), ("force_pct", "root force [% weight]"), ("torque_nm", "root torque [Nm]"),
         ("slide_cm_s", "foot slide [cm/s]"), ("float_cm", "float [cm]"), ("ground_time", "floor pen. [% frames]"),
         ("self_time", "self pen. [% frames]"), ("self_cm", "self pen. depth [cm]")]
 
@@ -31,7 +33,7 @@ def run(methods, clips, no_wrench, gif):
     rows = []
     model, data = load()
     for clip in clips:
-        rows.append(dict(method="IK", clip=clip, **ik_metrics(clip, model, data)))
+        rows.append(dict(method="IK", clip=clip, **ik_metrics(clip, model, data, rate=50.0)))   # policies run at 50 Hz
         for name, ckpt, params in methods:
             for nw in ([False, True] if no_wrench else [False]):
                 r, _ = evaluate(ckpt, clip, load_params(params), nw, gif, "_nowrench" if nw else "")
@@ -56,9 +58,9 @@ def write(rows, out):
     for mth in methods:
         sub = [r for r in rows if r["method"] == mth]
         for r in sub:
-            lines.append(f"| {mth} | {r['clip']} | " + " | ".join(f"{r[k]:.1f}" for k, _ in COLS) + " |")
+            lines.append(f"| {mth} | {r['clip']} | " + " | ".join(f"{r[k]:.2f}" for k, _ in COLS) + " |")
         mean = {k: np.nanmean([r[k] for r in sub]) for k, _ in COLS}
-        lines.append(f"| **{mth}** | **mean** | " + " | ".join(f"**{mean[k]:.1f}**" for k, _ in COLS) + " |")
+        lines.append(f"| **{mth}** | **mean** | " + " | ".join(f"**{mean[k]:.2f}**" for k, _ in COLS) + " |")
     (out / "table.md").write_text("\n".join(lines) + "\n")
 
     clips = list(dict.fromkeys(r["clip"] for r in rows))

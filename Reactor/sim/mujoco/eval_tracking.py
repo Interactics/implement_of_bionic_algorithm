@@ -17,8 +17,9 @@ import numpy as np
 import torch
 from rsl_rl.runners import OnPolicyRunner
 
-from Reactor.core import metrics
+from Reactor.core import metrics, upper
 from Reactor.core.motion import WS
+from Reactor.robots.active import MASS, SUFFIX
 from Reactor.sim.mujoco.g1 import build_reference
 from Reactor.sim.mujoco.kinematic_baseline import probe, render
 from Reactor.sim.mujoco.tracking_env import DT, G1TrackingEnv
@@ -59,13 +60,22 @@ def rollout(ckpt, clip, p=None, no_wrench=False):
     return env, np.array(Q), np.array(W), np.array(frames), np.array(err), fell, np.array(err_p)
 
 
-def ik_metrics(clip, model, data):
-    """S1b IK baseline of a clip: Tab. 3 metrics over the whole clip (kinematic, no physics)."""
+def ik_metrics(clip, model, data, rate=None):
+    """S1b IK baseline of a clip: Tab. 3 metrics over the whole clip (kinematic, no physics).
+    rate (ADR 0012): resample to this rate [Hz] first, so finite-difference metrics (sliding) are measured like the
+    policies' (50 Hz); None = the clip's own rate (120/60 Hz, slightly noisier speeds)."""
     m = build_reference(clip_path(clip), model, data)[0]
-    ik = np.load(WS / f"Reactor/outputs/s1b_ik/{clip}/ik.npz")
-    res = metrics.table(*probe(model, data, ik["qpos"]), metrics.reference_contact(m["x"], m["fps"]), m["fps"])
-    T = len(ik["qpos"]) / m["fps"]
-    return dict(fell=False, dur_s=T, clip_s=T, body_cm=ik["err_pos"].mean() * 100, force_pct=0.0, torque_nm=0.0, **res)
+    ik = np.load(WS / f"Reactor/outputs/s1b_ik{SUFFIX}/{clip}/ik.npz")
+    fps = m["fps"]
+    idx = np.arange(len(ik["qpos"])) if rate is None else \
+        np.round(np.arange(0, (len(ik["qpos"]) - 1) / fps, 1 / rate) * fps).astype(int)
+    res = metrics.table(*probe(model, data, ik["qpos"][idx]), metrics.reference_contact(m["x"], fps)[idx], rate or fps,
+                        metrics.strict_contact(m["x"], fps)[idx])
+    T = len(ik["qpos"]) / fps
+    ex, er = ik["err_pos"][idx], ik["err_rot"][idx]
+    return dict(fell=False, dur_s=T, clip_s=T, body_cm=ex.mean() * 100, body_p_cm=ex.mean() * 100,
+                upper_L=float((upper.W_X * ex ** 2 + upper.W_R * er ** 2).sum(-1).mean()),
+                force_pct=0.0, torque_nm=0.0, **res)
 
 
 def evaluate(ckpt, clip, p=None, no_wrench=False, gifs=True, tag=""):
@@ -76,19 +86,19 @@ def evaluate(ckpt, clip, p=None, no_wrench=False, gifs=True, tag=""):
     contact = metrics.reference_contact(m["x"], m["fps"])[frames]      # source contact at the policy's frames
     if len(Q) < 3:                              # fell at once: no motion to measure
         res = dict.fromkeys(("ground_time", "ground_cm", "self_time", "self_cm", "slide_cm_s", "float_cm",
-                             "contact_frac"), np.nan)
+                             "contact_frac", "slide_strict_cm_s", "float_strict_cm"), np.nan)
     else:
-        res = metrics.table(*probe(model, data, Q), contact, 1 / DT)
+        res = metrics.table(*probe(model, data, Q), contact, 1 / DT, metrics.strict_contact(m["x"], m["fps"])[frames])
     if gifs:
         out = Path(ckpt).parent / f"eval_{clip}{tag}"
         out.mkdir(exist_ok=True)
         np.savez(out / "rollout.npz", qpos=Q, wrench=W, frames=frames, err_pos=err, err_pos_p=err_p, fell=fell)
         render(model, data, Q, {k: c["g"][k][frames] for k in ("x", "R")}, 1 / DT, out / "overlay.gif")
         render(model, data, Q, None, 1 / DT, out / "robot.gif")
-    force = np.abs(W[:, :3]).sum(1).mean() / (33.3 * 9.81) * 100 if len(W) else 0.0
+    force = np.abs(W[:, :3]).sum(1).mean() / (MASS * 9.81) * 100 if len(W) else 0.0
     torque = np.linalg.norm(W[:, 3:6], axis=1).mean() if len(W) else 0.0   # helper root torque [Nm] (force % hides it)
     return dict(fell=fell, dur_s=len(Q) * DT, clip_s=c["T"] / c["fps"], body_cm=err.mean() * 100 if len(err) else np.nan,
-                body_p_cm=err_p.mean() * 100 if len(err_p) else np.nan, force_pct=force, torque_nm=torque, **res), env
+                body_p_cm=err_p.mean() * 100 if len(err_p) else np.nan, upper_L=np.nan, force_pct=force, torque_nm=torque, **res), env
 
 
 def main():

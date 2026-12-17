@@ -6,6 +6,7 @@ Simulator-agnostic (numpy). The robot side enters only as arrays: nominal frames
   vertical    per-motion vertical offset z_nom(p): the lowest foot target touches the floor (ADR 0011: for every p)
   reference   eqs. (10)-(13): target frames x_g, R_g, v_g, w_g for every pair b and frame t
   project     eq. (14): Euclidean projection P_P onto the norm balls of the parameters
+  remove_common  (ours, ADR 0008/0012) take the common translation of all pairs out of p_pos, in world coordinates
 
 Parameters p (all in local nominal coordinates): p["pos"] (B,3), p["ori"] (B,3) rotation vectors, p["z"] scalar.
 """
@@ -35,7 +36,7 @@ def _offset(m, c, p):
     return np.einsum("tbij,bj->tbi", m["R"][:, c["src"]], local)
 
 
-def vertical(m, c, feet, h_feet, p=None):
+def vertical(m, c, feet, h_feet, p=None, foot_off=None):
     """z_nom so that the lowest paired foot frame over the whole clip sits at its nominal height h_feet (len(feet),),
     with the offsets p["pos"], p["ori"] of p (default 0); p["z"] is not used here, eq. (10) adds it on top.
     ponytail: one offset per clip from the min foot height (PHC-style); p_z then learns the rest (Sec. 5).
@@ -43,6 +44,9 @@ def vertical(m, c, feet, h_feet, p=None):
     floor; with p_z >= 0 (project(..., z_min=0)) no foot target is ever below its standing height."""
     p = zero_params(len(c["src"])) if p is None else p
     z = (_offset(m, c, p) + c["s"] * m["x"][:, c["src"]])[:, feet, 2]
+    if foot_off is not None:     # ADR 0013: the foot is a point fixed in the pair's frame (no foot body), (F,3)
+        R = (m["R"][:, c["src"]] @ c["R_nom"] @ exp_so3(p["ori"]))[:, feet]
+        z = z + np.einsum("tfij,fj->tfi", R, np.asarray(foot_off))[..., 2]
     return float(np.max(np.asarray(h_feet) - z.min(0)))  # no foot below its nominal height, the lowest one on it
 
 
@@ -67,6 +71,15 @@ def project(p, d_pos, d_ori, d_z, z_min=None):
         return a * np.minimum(1, r / np.maximum(n, 1e-12))
     z_lo = -d_z if z_min is None else z_min
     return dict(pos=ball(p["pos"], d_pos), ori=ball(p["ori"], d_ori), z=float(np.clip(p["z"], z_lo, d_z)))
+
+
+def remove_common(p_pos, R_t):
+    """p_pos (B,3) in local nominal coordinates, R_t (B,3,3) nominal target frames (world at nominal: R_s R_nom).
+    The world offset of pair b at nominal is R_t^b p^b; subtract its mean over the pairs and rotate back, so the
+    parameters cannot shift the whole character (ADR 0008 amendment). ADR 0012: done in world coordinates; the mean
+    of the local vectors is not the common shift once the frames differ (T-pose arm frames are 90-115 deg off)."""
+    w = np.einsum("bij,bj->bi", R_t, p_pos)
+    return np.einsum("bji,bj->bi", R_t, w - w.mean(0))
 
 
 if __name__ == "__main__":  # self-check
@@ -106,4 +119,10 @@ if __name__ == "__main__":  # self-check
     p = dict(pos=rng.normal(size=(5, 3)) * 0.05, ori=rng.normal(size=(5, 3)) * 0.2, z=0.0)
     gz = reference(m, c, p, vertical(m, c, feet, xt[feet, 2], p))["x"][:, feet, 2]
     assert np.all(gz.min(0) >= xt[feet, 2] - 1e-9) and np.isclose((gz.min(0) - xt[feet, 2]).min(), 0)
+    # 6. ADR 0012: remove_common leaves no world-frame common shift, keeps the differences between pairs, is idempotent
+    R_t = Rs[src] @ c["R_nom"]
+    assert np.allclose(R_t, Rt)
+    q = remove_common(p["pos"], R_t)
+    w0, w1 = np.einsum("bij,bj->bi", R_t, p["pos"]), np.einsum("bij,bj->bi", R_t, q)
+    assert np.allclose(w1.mean(0), 0) and np.allclose(w1 - w1[0], w0 - w0[0]) and np.allclose(remove_common(q, R_t), q)
     print(f"reference ok: s = {c['s']:.3f}, eq. 12 max error {err * 100:.2f} cm/s, z_nom = {zn * 100:.1f} cm")

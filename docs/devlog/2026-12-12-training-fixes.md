@@ -168,3 +168,56 @@ mainly lowered penetration and wrench. The 40k from-scratch runs (`is_{s2,s3}_fi
 **Reading:** the 30k "plateau" was mostly the resume artefact (sampler reset); one 40k schedule from scratch lowers
 body error by ≈ 0.4–0.9 cm and halves the helper wrench, and both policies now slide less than the IK reference.
 S2 vs S3 is still within seed spread (1 seed each). Dashboard gets a "fixed · 40k scratch" column (`new40`).
+
+## Code review — Mon 2026-12-14 (user: "코드 검사 다시해볼래? 문제 있는거 찾아보고")
+Re-read `core/*`, both envs, `train.py`, `play.py`, `s4_isaac.py`, `eval_tracking.py`, `ik.py`; all self-checks pass.
+No code changed; findings (fixes wait for the user's go):
+
+1. **S3 common-mode removal is done in the wrong frame** (`train.py` `ttsa`, `p["pos"] -= p["pos"].mean(0)`). The
+   comment says the nominal body frames are within 16° of world; with the T-pose nominal the six arm frames are rotated
+   90–115.5° (legs/trunk 0–10°). The local mean is 0, but the world-frame common shift of the 40k S3 run's p is
+   (−1.4, −0.3, +2.3) cm, so the drift the ADR 0008 amendment was meant to remove is still there, and the centering
+   mixes arm axes with leg axes. Fix: centre $R_t^b p^b_\text{pos}$ (world at nominal), rotate back.
+2. **Sliding/floating of the IK baseline is measured at the clip rate (120/60 Hz), the policies at 50 Hz.** IK sliding
+   resampled to 50 Hz: 11.79 cm/s (table: 12.24). So "40k policies slide less than IK" (11.6 / 11.1) is "about equal".
+3. **Paper init, ψ < 1:** the reference pose is paused but `g_now["v"], ["w"]` are the moving clip's root velocities
+   (walks ≈ 1.2 m/s) and the root velocity terms are not scaled by ψ, so the policy is rewarded for moving while the
+   position target stands still. Small (≤ 0.7 of 20 per step, 1 s of 11 s).
+4. **Seeding gaps:** MuJoCo path `--seed` does not reach the env's own `rng` (always 0); Isaac `take_batch` subsamples D
+   with an unseeded generator, so S3 is not reproducible per seed.
+5. **Adaptive clip sampler** uses cumulative counts since iteration 0 (reacts ever more slowly; reset on resume).
+6. `s4_isaac` reports body error only against $g(0)$; S3's learned offsets (2–8 cm per body) count as error there. A
+   second column against $g(p)$ (as `eval_tracking` has) would separate tracking quality from retargeting change.
+7. $p_z$ sits at its lower bound 0 in the 40k S3 run (ADR 0011 by design; other runs not checked): the z DoF is inactive there.
+
+## Paper vs code — Mon 2026-12-14 (user: "논문을 읽고 코드 검사해본거 맞지?")
+The review above did not re-read the paper; this pass did (all 11 pages against the code). No code changed.
+
+**Matches:** eqs. 8–13 (`core/reference.py`), eq. 14 radii 0.5, eqs. 15–17 with $w_x = 10$, $w_R = 1$ (`upper.py`),
+every Tab. 1 weight incl. the ψ factors and L1 wrench terms (`reward.py`), every Tab. 2 PPO value (`train.py`), eq. 19
+deadband $d = 0.1$, eq. 20 observation, ψ init / paused reference / ψ < 1 left out of D, failure-rate clip sampling,
+Tab. 3 metric definitions (`metrics.py`, `probe`).
+
+**Differences:**
+1. **No warm start of the lower level.** Paper Fig. 6 marks "Warmstart" at ≈ 1000 iterations; the parameter update
+   rate is drawn only after it. Ours updates p from iteration 0, when the policy cannot track yet (upper loss 30 →
+   9.5 over the first 1000 it): $|p_\text{pos}|$ mean reaches 4.2 cm by it 1000 and then stays at ≈ 4.0–4.1 cm to
+   it 40000. Most of the learned position offset was fitted to an untrained policy.
+2. **Self-collision is off in the Isaac asset** (`assets.py`, known since 12-11). The paper's zero self-penetration
+   comes from simulating it ("explicitly accounting for contact dynamics").
+3. **Reference contact for sliding/floating:** paper estimates it following Shimada et al. 2020; ours is height < 5 cm
+   and speed < 30 cm/s, which admits moving feet. Paper Tab. 4 G1 sliding: 0.17 (ReActor), 1.25 / 2.00 (baselines)
+   cm/s; ours ≈ 11–12 for IK and policies alike. Not comparable with the paper as is.
+4. **Not in the paper (ours):** common-mode removal of $p_\text{pos}$ (and wrong frame, see review item 1),
+   $p_z \ge 0$ with $z_\text{nom}(p)$ (paper: $|p_z| \le \delta_z$, $z_\text{nom}$ precomputed), reward clipped at 0
+   and × DT, $\eta = 10^{-4}$ (paper gives no η).
+5. **How the paper shows the bilevel gain (Fig. 6):** tracking reward ≈ 19.6 vs 19.0 and upper loss $\mathcal L$
+   ≈ 0.2 vs 0.45, i.e. error against the adapted reference $g(p)$; we only report error against $g(0)$.
+6. Scope: 5 CMU clips (paper: filtered AMASS), no downstream-RL evaluation (Tab. 4 right), no twist-swing.
+
+## Decisions and ADR 0012 draft — Mon 2026-12-14 ≈ 19:20
+User: budget back to the paper's 20000 iterations ("일단 논문으로 하자 20K으로 설정하자"); wording "lower level" /
+"bilevel" in place of S2 / S3 in replies and on the dashboard (run directories and code keep their names).
+`docs/adr/0012-paper-alignment-warmstart-centering-self-collision.md` written as **proposed**: warm start, world-frame
+common-mode removal, self-collision after a smoke test, ψ < 1 velocity targets, seeding, evaluation against $g(p)$.
+Waiting for the user's go before any code change.

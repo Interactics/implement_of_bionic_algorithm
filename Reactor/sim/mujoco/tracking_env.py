@@ -16,16 +16,16 @@ from rsl_rl.env import VecEnv
 from Reactor.core import reference as ref
 from Reactor.core import reward as rw
 from Reactor.core.motion import WS
-from Reactor.robots.g1.config import FEET, PAIRS
+from Reactor.robots.active import FEET, MASS, PAIRS
+from Reactor.robots.active import TORSO  # noqa: F401  PAIRS index of the trunk pair (G1: torso_link = 1)
 from Reactor.sim.mujoco import ik
 from Reactor.sim.mujoco.g1 import body_ids, build_reference, load
 from Reactor.sim.mujoco.show_reference import clip_name
 
 DT, JOINT_SCALE, DEADBAND = 0.02, 0.5, 0.1
-F_SCALE, T_SCALE = 0.5 * 33.3 * 9.81, 50.0      # wrench action 1 -> half body weight / 50 Nm
+F_SCALE, T_SCALE = 0.5 * MASS * 9.81, 50.0      # wrench action 1 -> half body weight / 50 Nm
 TERM_POS, TERM_ORI = 0.5, 1.0                   # torso error that ends an episode [m, rad]
 LOOKAHEAD = (1, 10)                             # target frames given to the policy, in control steps
-TORSO = 1                                       # PAIRS index of torso_link
 ACT_CLIP = 10.0, 6.0                            # ADR 0011: |joint action|, |wrench action| (bounds above every value seen)
 OBS_CLIP = 100.0                                # ADR 0011: |observation entry| (NaN -> 0 first)
 RUNAWAY = 100.0, 20.0, 50.0                     # ADR 0011: fail above |qd| [rad/s], |root v| [m/s], |root w| [rad/s]
@@ -206,7 +206,7 @@ class G1TrackingEnv(VecEnv):
         ok = ~bad                                # ADR 0011: blown-up envs are counted, not averaged in
         log = {f"/reward/{k}": v[torch.as_tensor(ok)].mean() for k, v in terms.items() if k != "survival"}
         log |= {"/track/body_err_cm": err_pos[ok].mean() * 100,
-                "/track/wrench_frac": np.abs(wrench[ok, :3]).sum(1).mean() / (33.3 * 9.81),
+                "/track/wrench_frac": np.abs(wrench[ok, :3]).sum(1).mean() / (MASS * 9.81),
                 "/track/fail_rate": failed.mean(), "/track/blowups": float(bad.sum())}
         self.a2, self.a1 = self.a1, a.copy()
         ids = np.flatnonzero(done)

@@ -32,6 +32,8 @@ def main():
     ap.add_argument("--init", choices=["rsi", "paper"], default="rsi", help="must match the training run (ADR 0010)")
     ap.add_argument("--width", type=int, default=960)
     ap.add_argument("--height", type=int, default=540)
+    ap.add_argument("--zoom", type=float, default=1.0, help="camera closer by this factor (2 = half the distance)")
+    ap.add_argument("--crf", type=int, default=18, help="x264 quality, lower = better (and larger)")
     ap.add_argument("--human", action="store_true", help="draw the source AMASS human (capsules) next to the robot")
     ap.add_argument("--keep-going", action="store_true",
                     help="no termination: record until the clip (or the episode cap) ends, even after a fall")
@@ -91,7 +93,7 @@ def main():
             obs = venv.get_observations()
             ff = None if a.no_video else subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo",
                                    "-pix_fmt", "rgb24", "-s", f"{a.width}x{a.height}", "-r", str(FPS), "-i", "-",
-                                   "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                                   "-c:v", "libx264", "-crf", str(a.crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart",
                                    str(out / f"{clip}{tag}.mp4")], stdin=subprocess.PIPE)
             n, fell, fell_at = 0, False, None
             log, qlog = [], []
@@ -120,7 +122,7 @@ def main():
                         continue
                     p = env.robot.data.root_link_pos_w.torch[0].cpu().numpy()
                     look = (float(p[0]), float(p[1]), max(float(p[2]), 0.5) - 0.1)
-                    eye = (look[0] + 1.7, look[1] - 1.7, look[2] + 0.5)
+                    eye = (look[0] + 1.7 / a.zoom, look[1] - 1.7 / a.zoom, look[2] + 0.5 / a.zoom)
                     if a.human:                    # source frame the reference is at now (paused while psi < 1)
                         f = int(env._frame(env.episode_length_buf)[0])
                         xf, sc, col = human_capsules(hx[f])
@@ -137,7 +139,8 @@ def main():
                 ff.stdin.close()
                 ff.wait()
             if a.log:   # columns: fx fy fz [N], tx ty tz [Nm] (world, pelvis), psi, frame, body err [m], failed, pelvis z [m]
-                np.savez(out / f"{clip}{tag}.npz", log=np.array(log), qpos=np.array(qlog), dt=1 / FPS,
+                pk = dict(p_pos=env.p["pos"], p_ori=env.p["ori"], p_z=env.p["z"]) if a.params else {}   # for s4_isaac
+                np.savez(out / f"{clip}{tag}.npz", log=np.array(log), qpos=np.array(qlog), dt=1 / FPS, **pk,
                          fell=fell or fell_at is not None, clip_s=float(env.clips[0]["T"] / env.clips[0]["fps"]))
             if fell_at is not None:
                 fell, n_end = True, n

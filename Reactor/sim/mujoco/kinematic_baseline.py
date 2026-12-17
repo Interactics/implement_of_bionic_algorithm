@@ -16,12 +16,12 @@ from PIL import Image
 
 from Reactor.core import metrics
 from Reactor.core.motion import WS
-from Reactor.robots.g1.config import FEET, PAIRS
+from Reactor.robots.active import FEET, PAIRS, SUFFIX
 from Reactor.sim.mujoco import ik
 from Reactor.sim.mujoco.g1 import build_reference, load
 from Reactor.sim.mujoco.show_reference import PAIR_PARENT, clip_name, draw_frames
 
-OUT = WS / "Reactor/outputs/s1b_ik"
+OUT = WS / f"Reactor/outputs/s1b_ik{SUFFIX}"          # other robots: s1b_ik_<name> (ADR 0013)
 CLIPS = ["02/02_01", "07/07_01", "05/05_02", "05/05_06", "60/60_01"]
 
 
