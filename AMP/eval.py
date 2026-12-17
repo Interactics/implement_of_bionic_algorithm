@@ -85,14 +85,16 @@ def expand(args):
 
 
 def rollout(a, rest):
-    """Run the trained policy on a grid of commands; one episode per env, recorded until its first termination."""
+    """Run the trained policy on a grid of commands (vx x wz, `repeats` envs each); one episode per env, recorded
+    until its first termination."""
     import torch
     from isaaclab.app import add_launcher_args, launch_simulation
     from rsl_rl.runners import OnPolicyRunner
-    from AMP.sim.isaaclab.g1_amp_env import G1AmpEnvCfg, make_env, quat_xyzw_to_wxyz
+    from AMP.core.features import quat_xyzw_to_wxyz
+    from AMP.sim.isaaclab.g1_amp_env import G1AmpEnvCfg, make_env
     from AMP.train import MOTION, train_cfg
 
-    cmds = torch.tensor([[vx, 0.0, wz] for vx in (0.0, 0.5, 1.0) for wz in (-0.5, 0.0, 0.5)])
+    cmds = torch.tensor([[vx, 0.0, wz] for vx in a.vx for wz in a.wz])
     cmds = cmds.repeat(a.repeats, 1)
     lp = argparse.ArgumentParser()
     add_launcher_args(lp)
@@ -150,6 +152,8 @@ def main():
     r.add_argument("--motion")
     r.add_argument("--seconds", type=float, default=10.0)
     r.add_argument("--repeats", type=int, default=4)
+    r.add_argument("--vx", type=float, nargs="+", default=[0.0, 0.5, 1.0], help="commanded forward speeds [m/s]")
+    r.add_argument("--wz", type=float, nargs="+", default=[-0.5, 0.0, 0.5], help="commanded yaw rates [rad/s]")
     r.add_argument("--seed", type=int, default=0)
     s = sub.add_parser("score")
     s.add_argument("paths", nargs="+")

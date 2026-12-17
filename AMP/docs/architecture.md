@@ -57,10 +57,10 @@ flowchart LR
 |---|---|---|---|
 | A0 Pinned shared parts | `third_party/pin.py`, `MANIFEST.json` | CPU | done, tested |
 | A1 Motion export | `data/export.py` | CPU (MuJoCo) | done, tested |
-| A2 Core | `core/{features,motion_lib,discriminator,replay,reward}.py` | CPU/GPU | done, tested |
-| A3 Env | `sim/isaaclab/{g1,g1_amp_env}.py` | GPU (Isaac Lab 3.0) | written, **never run** |
+| A2 Core | `core/{features,motion_lib,discriminator,replay,reward}.py` | CPU/GPU | done, tested; task form, style coef, GP form, D activation and weight decay, RSI prob are options |
+| A3 Env | `sim/isaaclab/{g1,g1_amp_env,convert_usd}.py` | GPU (Isaac Lab 3.0) | smoke test passed (64 envs, 20 it) |
 | A4 Reward wrapper | `amp_wrapper.py` | CPU/GPU | done, tested with a fake env |
-| A5 Trainer | `train.py` | GPU | D update tested on CPU; end to end **never run** |
+| A5 Trainer | `train.py` | GPU | pilot 1 ran (2000 it); options for the authors'-code settings (task form, style coef, D weight decay, GP form, D steps, RSI prob; defaults = pilot 1), writes `args.json` |
 | A6 Eval | `eval.py` | score: CPU; rollout: GPU | score tested; rollout **never run** |
 | A7 Tests | `tests/test_cpu.py` | CPU | 19 tests pass |
 
@@ -70,7 +70,7 @@ flowchart LR
 |---|---|---|---|
 | IK clip (input) | `outputs/motions/raw/<clip>.npz` | `qpos` (T, 36) = root pos, quat **wxyz**, 29 joints; `fps` | m, rad; world z-up; MuJoCo joint order; 120 Hz |
 | Motion file | `outputs/motions/walk.npz` | `qpos` (F, 36), `qvel` (F, 35) = v world, ω **world**, q̇; `ee` (F, 4, 3); `feat` (F, 80); `clip_start`, `clip_len`, `joint_names`, `ee_names`, `raw_sha256`, `dt` | 50 Hz |
-| State features $s$ | `core/features.py` | 80 = q 29, q̇ 29, $v_b$ 3, $\omega_b$ 3, hands/feet rel. base 12, height 1, $g_b$ 3 | base frame |
+| State features $s$ | `core/features.py` | 80 = q 29, q̇ 29, $v_b$ 3, $\omega_b$ 3, hands/feet rel. base 12, height 1, $g_b$ 3 | base frame; quaternion helpers (xyzw↔wxyz, product) live here too, tested against MuJoCo |
 | `amp_obs` | env `extras` | (N, 160) = $(s, s')$, $s'$ before reset | — |
 | Policy obs | env `"policy"` | (N, 96) = $\omega_b$, $g_b$, command, $q - q_\text{stand}$, $\dot q$, last action | — |
 | Action | env | (N, 29), $q^* = q_\text{stand} + 0.5a$, clipped to ±5 and the MJCF ctrl range | rad |

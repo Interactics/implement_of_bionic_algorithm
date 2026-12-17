@@ -23,6 +23,23 @@ def quat_wxyz_to_mat(q):
         2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1).reshape(q.shape[:-1] + (3, 3))
 
 
+def quat_xyzw_to_wxyz(q):
+    """Isaac Lab 3.0 root quaternion (x, y, z, w) -> MuJoCo / motion file (w, x, y, z)."""
+    return torch.cat([q[..., 3:4], q[..., :3]], -1)
+
+
+def quat_wxyz_to_xyzw(q):
+    return torch.cat([q[..., 1:], q[..., :1]], -1)
+
+
+def quat_mul_wxyz(a, b):
+    """Hamilton product a * b (rotation b first, then a), both (w, x, y, z)."""
+    aw, ax, ay, az = a.unbind(-1)
+    bw, bx, by, bz = b.unbind(-1)
+    return torch.stack([aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by,
+                        aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw], -1)
+
+
 def state_features(root_pos, root_R, lin_vel_w, ang_vel_w, q, qd, ee_pos_w):
     """root_pos (N,3) world (z = height above the flat floor), root_R (N,3,3) base->world, lin/ang_vel_w (N,3) world,
     q, qd (N,29), ee_pos_w (N,4,3) world  ->  (N, DIM)."""

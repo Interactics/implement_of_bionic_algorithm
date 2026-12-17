@@ -92,3 +92,8 @@ Expect to fix API details on the first run, as with the ReActor env.
 1. User decides the contact mask (open question 8).
 2. When the GPU is free and the user says go: a 1-seed pilot, e.g.
    `python -m AMP.train --iters 2000 --envs 4096 --seed 1 --run pilot_seed1`.
+
+## Addendum: running on another workstation
+The user may run AMP on a second workstation. Through git it gets all code, the pinned model and meshes and the
+manifests. The motion files stay git-ignored because they are derived from AMASS; they go by rsync and are checked
+against `AMP/data/motion_manifest.json`. Steps in `AMP/README.md` ("Run on another workstation").

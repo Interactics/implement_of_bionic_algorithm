@@ -35,3 +35,22 @@ class MotionLib:
         Q, V = self.qpos[f], self.qvel[f]
         return dict(root_pos=Q[:, :3], root_quat_wxyz=Q[:, 3:7], lin_vel_w=V[:, :3], ang_vel_w=V[:, 3:6],
                     q=Q[:, 7:], qd=V[:, 6:], frame=f)
+
+
+def default_states(n, root_height, q_stand, device="cpu"):
+    """Standing state in the same dict layout as MotionLib.sample_states (identity heading, zero velocity)."""
+    z = torch.zeros(n, 3, device=device)
+    pos = z.clone(); pos[:, 2] = root_height
+    quat = torch.zeros(n, 4, device=device); quat[:, 0] = 1.0
+    q = torch.as_tensor(q_stand, device=device, dtype=torch.float32).expand(n, -1).clone()
+    return dict(root_pos=pos, root_quat_wxyz=quat, lin_vel_w=z.clone(), ang_vel_w=z.clone(), q=q,
+                qd=torch.zeros_like(q), frame=torch.full((n,), -1, dtype=torch.long, device=device))
+
+
+def mix_rsi(ref, default, prob, generator=None):
+    """Per env: the reference state with probability prob, else the default state. prob = 1 -> ref unchanged."""
+    if prob >= 1.0:
+        return ref
+    n = len(ref["q"])
+    use = torch.rand(n, generator=generator, device=ref["q"].device) < prob
+    return {k: torch.where(use.view(-1, *([1] * (v.dim() - 1))), v, default[k]) for k, v in ref.items()}

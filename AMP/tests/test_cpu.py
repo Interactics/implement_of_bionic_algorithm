@@ -13,13 +13,15 @@ import torch
 
 from AMP.core import reward as rw
 from AMP.core.discriminator import Discriminator
-from AMP.core.features import DIM, quat_wxyz_to_mat, state_features
+from AMP.core.features import (DIM, quat_mul_wxyz, quat_wxyz_to_mat, quat_wxyz_to_xyzw, quat_xyzw_to_wxyz,
+                               state_features)
 from AMP.core.motion_lib import MotionLib
 from AMP.core.replay import ReplayBuffer
 from AMP.data import export as ex
 from AMP.third_party import pin
 
 torch.manual_seed(0)
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class TestDiscriminator(unittest.TestCase):
@@ -114,6 +116,131 @@ class TestFeatures(unittest.TestCase):
         args2 = [rot[0][..., 0], rot[1], rot[2][..., 0], rot[3][..., 0], args[4], args[5],
                  torch.einsum("ij,nej->nei", Rz, args[6])]
         self.assertTrue(torch.allclose(state_features(*args), state_features(*args2), atol=1e-5))
+
+
+class TestConventions(unittest.TestCase):
+    """Audit 2026-12-16: conventions the Isaac env relies on, checked on CPU against MuJoCo."""
+
+    def _quats(self, n=8, seed=3):
+        q = torch.randn(n, 4, generator=torch.Generator().manual_seed(seed), dtype=torch.float64)
+        return q / q.norm(dim=-1, keepdim=True)
+
+    def test_quat_to_mat_matches_mujoco(self):
+        for q in self._quats():
+            m = np.zeros(9); mujoco.mju_quat2Mat(m, q.numpy())
+            self.assertTrue(np.allclose(quat_wxyz_to_mat(q).numpy(), m.reshape(3, 3), atol=1e-12))
+
+    def test_xyzw_wxyz_round_trip(self):
+        q = self._quats()
+        xyzw = torch.cat([q[:, 1:], q[:, :1]], -1)              # Isaac Lab 3.0 layout, built by hand
+        self.assertTrue(torch.equal(quat_xyzw_to_wxyz(xyzw), q))
+        self.assertTrue(torch.equal(quat_wxyz_to_xyzw(q), xyzw))
+
+    def test_quat_mul_matches_mujoco_and_rsi_heading(self):
+        a, b = self._quats(seed=4), self._quats(seed=5)
+        for x, y, ab in zip(a, b, quat_mul_wxyz(a, b)):
+            r = np.zeros(4); mujoco.mju_mulQuat(r, x.numpy(), y.numpy())
+            self.assertTrue(np.allclose(ab.numpy(), r, atol=1e-12))
+        # RSI: pose quat_mul(qz, q) and velocities rotated by R(qz) describe the same rotated state
+        self.assertTrue(torch.allclose(quat_wxyz_to_mat(quat_mul_wxyz(a, b)),
+                                       quat_wxyz_to_mat(a) @ quat_wxyz_to_mat(b), atol=1e-12))
+
+    def test_joint_index_maps_round_trip(self):
+        """The env's maps: jid = find_joints(mujoco_names) gives Isaac index of each MuJoCo joint."""
+        g = torch.Generator().manual_seed(0)
+        mj2il = torch.randperm(29, generator=g)                  # stand-in for find_joints(..., preserve_order=True)
+        il2mj = torch.argsort(mj2il)
+        x_mj = torch.randn(4, 29, generator=g)
+        x_il = torch.empty_like(x_mj); x_il[:, mj2il] = x_mj     # what the simulator holds
+        self.assertTrue(torch.equal(x_mj[:, il2mj], x_il))       # write path: write_joint_state(q[:, il2mj])
+        self.assertTrue(torch.equal(x_il[:, mj2il], x_mj))       # read path: joint_pos[:, mj2il]
+
+    def test_control_step_equals_motion_dt(self):
+        src = (ROOT / "AMP/sim/isaaclab/g1_amp_env.py").read_text()
+        env_dt = float(src.split("\nDT = ")[1].split()[0])
+        self.assertIn("decimation = 4", src)
+        self.assertIn("SimulationCfg(dt=DT / 4", src)
+        self.assertAlmostEqual(env_dt, ex.DT)
+        walk = ROOT / "AMP/outputs/motions/walk.npz"
+        if not walk.exists():
+            self.skipTest("motion file not exported")
+        self.assertAlmostEqual(MotionLib(walk).dt, env_dt, places=9)
+
+
+class TestOptions(unittest.TestCase):
+    """Audit 2026-12-16: options that switch to the authors' code; defaults must stay pilot 1."""
+
+    def test_task_reward_forms(self):
+        cmd = torch.tensor([[1.0, 0.0, 0.0]]); v = torch.tensor([[0.75, 0.0, 0.0]]); w = torch.zeros(1, 3)
+        a = rw.task_reward(cmd, v, w)                                   # default = abs = pilot 1
+        self.assertAlmostEqual(a.item(), 1.5 * math.exp(-1.0) + 0.5, places=5)
+        q = rw.task_reward(cmd, v, w, form="squared")
+        self.assertAlmostEqual(q.item(), 1.5 * math.exp(-0.0625 / 0.25) + 0.5, places=5)
+        with self.assertRaises(ValueError):
+            rw.task_reward(cmd, v, w, form="huber")
+
+    def test_mix_style_coef_equal_maxima(self):
+        self.assertAlmostEqual(rw.mix(torch.tensor(2.0), torch.tensor(1.0)).item(), 0.35 * 2 + 0.65, places=6)
+        r = rw.mix(torch.tensor(2.0), torch.tensor(1.0), 0.35, 0.65, style_coef=2.0)
+        self.assertAlmostEqual(r.item(), 0.35 * 2 + 0.65 * 2, places=6)
+
+    def test_gp_forms(self):
+        torch.manual_seed(0)
+        ref, pol = torch.randn(64, 6), torch.randn(64, 6) + 1
+        losses = {}
+        for form in ("paper", "code"):
+            torch.manual_seed(1)
+            d = Discriminator(6, hidden=(16,), gp_form=form)
+            d.eval()                                                     # same (initial) normalizer for both
+            losses[form] = d.loss(ref, pol)[1]
+        p, c = losses["paper"], losses["code"]
+        self.assertAlmostEqual(p["loss"], p["loss_ref"] + p["loss_pol"] + 5 * p["grad_pen"], places=4)
+        self.assertAlmostEqual(c["loss"], 0.5 * (c["loss_ref"] + c["loss_pol"]) + 10 * c["grad_pen"], places=4)
+        self.assertAlmostEqual(p["grad_pen"], c["grad_pen"], places=6)
+        with self.assertRaises(ValueError):
+            Discriminator(6, gp_form="wgan")
+
+    def test_activation_and_weight_decay_groups(self):
+        d = Discriminator(6, hidden=(16, 8), activation="relu")
+        self.assertIsInstance(d.net[1], torch.nn.ReLU)
+        self.assertIsInstance(Discriminator(6).net[1], torch.nn.ELU)     # default = paper ELU
+        g = d.param_groups(1e-3, 1e-1)
+        self.assertEqual([x["weight_decay"] for x in g], [1e-3, 1e-1])
+        self.assertEqual(sum(p.numel() for x in g for p in x["params"]), sum(p.numel() for p in d.net.parameters()))
+        self.assertEqual(sum(p.numel() for p in g[1]["params"]), 8 + 1)  # output layer only
+        self.assertEqual(set(d.state_dict()), set(Discriminator(6, hidden=(16, 8)).state_dict()))  # ckpts compatible
+
+    def test_rsi_prob(self):
+        from AMP.core.motion_lib import default_states, mix_rsi
+        n = 2000
+        ref = default_states(n, 0.5, torch.ones(29)); ref["q"] += 1.0; ref["frame"][:] = 7
+        dft = default_states(n, 0.79, torch.zeros(29))
+        self.assertIs(mix_rsi(ref, dft, 1.0), ref)                          # default: always the reference
+        out = mix_rsi(ref, dft, 0.85, generator=torch.Generator().manual_seed(0))
+        use = out["frame"] == 7
+        self.assertTrue(0.82 < use.float().mean().item() < 0.88)
+        self.assertTrue(torch.equal(out["q"][use], ref["q"][use]) and torch.equal(out["q"][~use], dft["q"][~use]))
+        self.assertTrue(torch.all(out["root_pos"][~use, 2] == 0.79))
+        self.assertTrue(torch.all(out["root_quat_wxyz"][~use, 0] == 1.0))
+
+    def test_cli_defaults_are_pilot1_and_code_values_parse(self):
+        import AMP.train as tr
+        a = tr.parser().parse_args([])
+        d = vars(a)
+        expect = dict(init_std=1.0, entropy_coef=0.01, mini_batches=4, disc_lr=1e-4, disc_epochs=2,
+                      disc_minibatches=4, disc_wd_trunk=0.0, disc_wd_head=0.0, disc_activation="elu",
+                      gp_form="paper", task_reward="abs", task_sigma=0.25, w_task=0.35, w_style=0.65,
+                      style_coef=1.0, rsi_prob=1.0)
+        self.assertEqual({k: d[k] for k in expect}, expect)
+        b = tr.parser().parse_args(["--disc-wd-trunk", "1e-3", "--disc-wd-head", "1e-1", "--gp-form", "code",
+                                    "--disc-activation", "relu"])
+        disc, opt = tr.build_disc(b, 160)
+        self.assertEqual([g["weight_decay"] for g in opt.param_groups], [1e-3, 1e-1])
+        self.assertEqual(disc.gp_form, "code")
+
+        class Cfg: pass
+        c = tr.apply_env_args(Cfg(), tr.parser().parse_args(["--task-reward", "squared", "--rsi-prob", "0.85"]))
+        self.assertEqual((c.task_reward_form, c.task_sigma, c.rsi_prob), ("squared", 0.25, 0.85))
 
 
 class TestExport(unittest.TestCase):

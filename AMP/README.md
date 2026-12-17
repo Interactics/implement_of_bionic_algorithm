@@ -1,17 +1,40 @@
 # AMP — Adversarial Motion Priors on Unitree G1
 
-Status: **implemented, CPU-tested; never run on Isaac Sim yet** ([AMP ADR 0001](docs/adr/0001-amp-adversarial-motion-priors.md),
+Status: **implemented, CPU-tested; Isaac Sim smoke test passed (2026-12-15); no training run yet** ([AMP ADR 0001](docs/adr/0001-amp-adversarial-motion-priors.md),
 *Accepted*; blocks in [docs/architecture.md](docs/architecture.md)).
 
 ## Usage (from the workspace root, `~/venvs/reactor-isaac`)
 ```
 python -m AMP.third_party.pin check                       # pinned ReActor parts unchanged?
 python -m AMP.data.export                                 # IK clips -> AMP/outputs/motions/walk.npz (CPU)
+python -m AMP.sim.isaaclab.convert_usd                    # once per machine: MJCF -> USD with Kit
 CUDA_VISIBLE_DEVICES= python -m unittest AMP.tests.test_cpu -v   # 19 CPU tests
 python -m AMP.train --iters 2000 --envs 4096 --seed 1 --run pilot_seed1   # GPU, needs the user's go
 python -m AMP.eval rollout --checkpoint AMP/outputs/runs/pilot_seed1/model_N.pt   # GPU
 python -m AMP.eval score AMP/outputs/eval/pilot_seed1/rollouts   # CPU; also works on ReActor rollout files
 ```
+
+## Run on another workstation (e.g. ids-rima-02)
+1. **Environment:** Isaac Sim 6.2.0, Isaac Lab 3.0.0, rsl_rl 6.1.0, Python 3.12 venv (uv, no conda), as in
+   `Reactor/sim/isaaclab/WORKSTATION.md`.
+2. **Code:** `git pull`. Everything AMP needs to train comes with it, including the pinned G1 model and meshes
+   (`AMP/third_party/`). It does not need `Reactor/` or `dataset/`.
+3. **Motion data (not in git):** the frozen IK clips and the motion file are derived from AMASS (licence), so they
+   stay git-ignored. Copy them from ids-rima-01 and check them against the tracked manifest:
+   ```
+   rsync -av ids-rima-01:~/ws/implement_of_bionic_algorithm/AMP/outputs/motions/ AMP/outputs/motions/
+   sha256sum AMP/outputs/motions/raw/*.npz        # must match AMP/data/motion_manifest.json
+   ```
+   (`walk.npz` can also be rebuilt from the two raw files with `python -m AMP.data.export`.)
+4. **Checks and smoke test:**
+   ```
+   python -m AMP.third_party.pin check                              # pinned copies intact
+   CUDA_VISIBLE_DEVICES= python -m unittest AMP.tests.test_cpu      # 19 CPU tests
+   python -m AMP.sim.isaaclab.convert_usd                           # once per machine (Kit, MJCF -> USD)
+   python -m AMP.train --iters 20 --envs 64 --seed 1 --run smoke     # passed on ids-rima-01, 2026-12-15
+   ```
+   `pin check` also compares with the `Reactor/` originals of that checkout; "upstream_changed" only means that
+   ReActor there differs from the pinned version. AMP always uses its pinned copies.
 
 ## Purpose
 A standalone AMP baseline (Escontrela et al. 2022, arXiv 2203.15103; Peng et al. 2021) on the same G1 (29 DoF,

@@ -24,9 +24,10 @@ from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
 import isaaclab.sim as sim_utils
 
 from AMP.core import reward as rw
-from AMP.core.features import DIM as FEAT_DIM, EE_BODIES, NJ, quat_wxyz_to_mat, state_features
-from AMP.core.motion_lib import MotionLib
-from AMP.sim.isaaclab.g1 import g1_cfg, joint_table
+from AMP.core.features import (DIM as FEAT_DIM, EE_BODIES, NJ, quat_mul_wxyz, quat_wxyz_to_mat, quat_wxyz_to_xyzw,
+                               quat_xyzw_to_wxyz, state_features)
+from AMP.core.motion_lib import MotionLib, default_states, mix_rsi
+from AMP.sim.isaaclab.g1 import ROOT_HEIGHT, g1_cfg, joint_table
 
 DT = 0.02
 ACTION_SCALE = 0.5
@@ -60,21 +61,9 @@ class G1AmpEnvCfg(DirectRLEnvCfg):
     action_clip: float = 5.0
     term_height: float = 0.45                   # pelvis height [m]
     term_gravity_z: float = -0.5                # projected gravity z above this = tilted more than 60 deg
-
-
-def quat_xyzw_to_wxyz(q):
-    return torch.cat([q[:, 3:4], q[:, :3]], -1)
-
-
-def quat_wxyz_to_xyzw(q):
-    return torch.cat([q[:, 1:], q[:, :1]], -1)
-
-
-def quat_mul_wxyz(a, b):
-    aw, ax, ay, az = a.unbind(-1)
-    bw, bx, by, bz = b.unbind(-1)
-    return torch.stack([aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by,
-                        aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw], -1)
+    task_reward_form: str = "abs"               # "abs" (pilot 1) | "squared" (authors' code), AMP/core/reward.py
+    task_sigma: float = 0.25
+    rsi_prob: float = 1.0                       # else start from the MJCF stand pose (authors' 0.85 is unused there)
 
 
 class G1AmpEnv(DirectRLEnv):
@@ -149,7 +138,8 @@ class G1AmpEnv(DirectRLEnv):
         Rt = R.transpose(1, 2)
         v_b = (Rt @ d.root_link_lin_vel_w.torch[..., None])[..., 0]
         w_b = (Rt @ d.root_link_ang_vel_w.torch[..., None])[..., 0]
-        r_g = torch.nan_to_num(rw.task_reward(self.cmd, v_b, w_b))
+        r_g = torch.nan_to_num(rw.task_reward(self.cmd, v_b, w_b, sigma_v=self.cfg.task_sigma,
+                                             sigma_w=self.cfg.task_sigma, form=self.cfg.task_reward_form))
         r_g[self.reset_terminated] = 0.0
         ok = ~self.bad
         self.extras["log"] = {
@@ -165,7 +155,8 @@ class G1AmpEnv(DirectRLEnv):
         env_ids = torch.as_tensor(env_ids, device=self.device).long()
         super()._reset_idx(env_ids)
         n = len(env_ids)
-        s = self.motion.sample_states(n)
+        s = mix_rsi(self.motion.sample_states(n), default_states(n, ROOT_HEIGHT, self.q_stand, self.device),
+                    self.cfg.rsi_prob)
         # random heading: rotate the reference root (pose and velocities) about world z
         yaw = (torch.rand(n, device=self.device) * 2 - 1) * math.pi
         qz = torch.stack([torch.cos(yaw / 2), torch.zeros_like(yaw), torch.zeros_like(yaw), torch.sin(yaw / 2)], -1)
